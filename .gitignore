@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+test-results/
+playwright-report/
+apps/desktop-mobile/src-tauri/target/
+apps/desktop-mobile/src-tauri/gen/android/app/build/
+apps/desktop-mobile/src-tauri/gen/android/.gradle/
+apps/desktop-mobile/src-tauri/gen/android/buildSrc/build/
+apps/desktop-mobile/src-tauri/gen/android/keystore.properties
+*.jks
+*.keystore
+.tmp-test/

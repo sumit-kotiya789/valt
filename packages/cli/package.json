@@ -1,0 +1,14 @@
+{
+  "name": "@vault/cli",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "bin": { "vault": "./src/main.ts" },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@vault/core": "workspace:*"
+  }
+}

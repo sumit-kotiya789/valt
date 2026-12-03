@@ -1,0 +1,30 @@
+{
+  "name": "vault-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.8.0",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "pnpm -r --if-present run test",
+    "test:e2e": "pnpm --filter @vault/web run test:e2e",
+    "lint": "eslint . && prettier --check . && pnpm -r --if-present run typecheck",
+    "format": "prettier --write .",
+    "build:web": "pnpm --filter @vault/web run build && node scripts/check-no-network.mjs apps/web/dist",
+    "build:desktop": "pnpm --filter @vault/desktop-mobile run build:desktop",
+    "build:android": "pnpm --filter @vault/desktop-mobile run build:android",
+    "build:android:debug": "pnpm --filter @vault/desktop-mobile run build:android:debug",
+    "check:network": "node scripts/check-no-network.mjs apps/web/dist",
+    "audit": "pnpm audit --prod",
+    "vault": "node packages/cli/src/main.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.7",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

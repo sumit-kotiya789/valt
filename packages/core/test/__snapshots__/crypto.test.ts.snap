@@ -1,0 +1,3 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`key derivation > is deterministic for fixed salt and params 1`] = `"926c354508eb8c1500434e1e8f8568d437733a070c0c338ce42800690cef0991"`;
