@@ -102,8 +102,44 @@ describe('crash-safe save', () => {
     fs.fault = null;
     expect(fs.files.has(P)).toBe(false);
     const r = await openVaultFile(fs, P, { password: PW });
-    expect(r.openedFrom).toBe(tmpPath(P));
+    // open finished the interrupted save: tmp became the live file
+    expect(r.recovered).toBe(tmpPath(P));
+    expect(r.openedFrom).toBe(P);
+    expect(fs.files.has(tmpPath(P))).toBe(false);
     expect(titles(r.vault)).toEqual(['one', 'two']);
+    await saveVaultFile(fs, P, r.vault, { openedFrom: r.openedFrom });
+    expect(titles((await openVaultFile(fs, P, { password: PW })).vault)).toEqual(['one', 'two']);
+  });
+
+  it('prefers a complete tmp over .bak when the live file is damaged', async () => {
+    const { fs, vault } = await setup();
+    vault.addItem({ title: 'two', data: { kind: 'note', markdown: '' } });
+    await saveVaultFile(fs, P, vault); // live = one,two ; bak = one
+    vault.addItem({ title: 'three', data: { kind: 'note', markdown: '' } });
+    fs.fault = (op) => {
+      if (op === 'rename') throw new Error('power cut');
+    };
+    await expect(saveVaultFile(fs, P, vault)).rejects.toThrow('power cut');
+    fs.fault = null;
+    const live = fs.files.get(P)!;
+    live[live.length - 200]! ^= 1;
+    const r = await openVaultFile(fs, P, { password: PW }, { now: 7 });
+    expect(r.recovered).toBe(tmpPath(P));
+    expect(r.attempts[0]).toMatchObject({ path: P, code: 'CORRUPT_INDEX' });
+    expect(titles(r.vault)).toEqual(['one', 'three', 'two']);
+    expect([...fs.files.keys()].sort()).toEqual([P, bakPath(P), `${P}.corrupt-7`].sort());
+    expect(fs.files.has(tmpPath(P))).toBe(false);
+  });
+
+  it('a truncated tmp is skipped in favour of .bak', async () => {
+    const { fs, vault } = await setup();
+    vault.addItem({ title: 'two', data: { kind: 'note', markdown: '' } });
+    await saveVaultFile(fs, P, vault);
+    fs.files.set(tmpPath(P), fs.files.get(P)!.slice(0, 5000));
+    fs.files.delete(P);
+    const r = await openVaultFile(fs, P, { password: PW });
+    expect(r.openedFrom).toBe(bakPath(P));
+    expect(r.attempts[0]?.path).toBe(tmpPath(P));
   });
 
   it('wrong password is not mistaken for damage', async () => {

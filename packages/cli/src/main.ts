@@ -101,7 +101,8 @@ async function openVault(path = file!) {
     { staging: await fileStaging(path) },
   );
   for (const a of r.attempts) console.error(`warning: ${a.path}: ${a.error}`);
-  if (r.openedFrom !== path) console.error(`warning: opened fallback copy ${r.openedFrom}`);
+  if (r.recovered) console.error(`warning: finished an interrupted save from ${r.recovered}`);
+  else if (r.openedFrom !== path) console.error(`warning: opened fallback copy ${r.openedFrom}`);
   const purged = r.vault.purgeExpiredTrash();
   if (purged) console.error(`${purged} item(s) older than the trash retention were purged`);
   return r;

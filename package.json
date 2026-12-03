@@ -9,15 +9,16 @@
   "scripts": {
     "test": "pnpm --filter @vault/core --filter @vault/cli run test",
     "test:e2e": "pnpm --filter @vault/web run test:e2e",
-    "lint": "eslint . && prettier --check . && pnpm --filter \"./packages/**\" --filter \"./apps/web\" run typecheck",
+    "lint": "eslint . && prettier --check . && pnpm --filter \"./packages/**\" --filter \"./apps/*\" run typecheck",
     "format": "prettier --write .",
     "build:web": "pnpm --filter @vault/web run build && node scripts/check-no-network.mjs apps/web/dist",
-    "build:desktop": "pnpm --filter @vault/desktop-mobile run build:desktop",
-    "build:android": "pnpm --filter @vault/desktop-mobile run build:android",
-    "build:android:debug": "pnpm --filter @vault/desktop-mobile run build:android:debug",
+    "build:desktop": "pnpm --filter @vault/desktop-mobile run build:desktop && node scripts/check-no-network.mjs apps/desktop-mobile/dist",
+    "build:android": "pnpm --filter @vault/desktop-mobile run build:android && node scripts/check-no-network.mjs apps/desktop-mobile/dist",
+    "build:android:debug": "pnpm --filter @vault/desktop-mobile run build:android:debug && node scripts/check-no-network.mjs apps/desktop-mobile/dist",
     "check:network": "node scripts/check-no-network.mjs apps/web/dist",
     "audit": "pnpm audit --prod",
-    "vault": "node packages/cli/src/main.ts"
+    "vault": "node packages/cli/src/main.ts",
+    "test:rust": "cargo test --manifest-path apps/desktop-mobile/src-tauri/Cargo.toml"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

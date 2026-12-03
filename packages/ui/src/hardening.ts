@@ -7,8 +7,15 @@ export function lockdownNetwork(): void {
     throw new Error('network access is disabled');
   };
   const g = globalThis as unknown as Record<string, unknown>;
+  // fetch rejects (like a real network failure) instead of throwing synchronously: callers
+  // with a fallback, such as Tauri's IPC (custom protocol -> postMessage), keep working.
+  if ('fetch' in g)
+    Object.defineProperty(g, 'fetch', {
+      value: () => Promise.reject(new TypeError('network access is disabled')),
+      writable: false,
+      configurable: false,
+    });
   for (const k of [
-    'fetch',
     'XMLHttpRequest',
     'WebSocket',
     'EventSource',

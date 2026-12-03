@@ -1,0 +1,4 @@
+# windows-gnu only: the cdylib (needed for Android) would otherwise auto-export every symbol
+# and overflow the PE export table ("export ordinal too large"). MSVC is unaffected.
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "link-arg=-Wl,--exclude-all-symbols"]

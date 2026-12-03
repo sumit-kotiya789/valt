@@ -1,0 +1,35 @@
+[package]
+name = "vault-app"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.80"
+publish = false
+
+[lib]
+name = "vault_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.8.0", features = [] }
+
+# Every crate pinned exactly. No http/shell/updater/fs plugins: file access goes through the
+# narrow, path-allowlisted commands in src/files.rs.
+[dependencies]
+tauri = { version = "=2.13.0", features = [] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+# base64 for binary over JSON IPC (already in the tree via tauri-utils)
+base64 = "=0.23.1"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-dialog = "=2.9.0"
+tauri-plugin-opener = "=2.7.3"
+tauri-plugin-single-instance = "=2.5.5"
+tauri-plugin-window-state = "=2.5.1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

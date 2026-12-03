@@ -1,0 +1,36 @@
+{
+  "name": "@vault/desktop-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "branding": "node scripts/sync-branding.mjs",
+    "dev": "vite",
+    "build:front": "vite build",
+    "typecheck": "tsc -p .",
+    "tauri": "tauri",
+    "desktop:dev": "node scripts/sync-branding.mjs && tauri dev",
+    "build:desktop": "node scripts/sync-branding.mjs && tauri build",
+    "build:android": "node scripts/sync-branding.mjs && node scripts/android-setup.mjs && tauri android build --apk",
+    "build:android:debug": "node scripts/sync-branding.mjs && node scripts/android-setup.mjs && tauri android build --apk --debug",
+    "test:e2e": "playwright test",
+    "android:setup": "node scripts/sync-branding.mjs && node scripts/android-setup.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "@vault/core": "workspace:*",
+    "@vault/ui": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@tailwindcss/vite": "4.3.5",
+    "@tauri-apps/cli": "2.13.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.1"
+  }
+}

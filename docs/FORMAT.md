@@ -131,8 +131,16 @@ manifest. Unknown higher `v` values are refused rather than guessed at.
 
 A save writes the whole file to `NAME.tmp`, fsyncs it, reopens it and checks size, file
 checksum, both MACs, the index, and that every newly added blob decrypts. Then
-`NAME → NAME.bak` and `NAME.tmp → NAME` (atomic renames). Opening falls back to
-`NAME.tmp` (only if `NAME` is missing) and then `NAME.bak` when the live file is damaged.
+`NAME → NAME.bak` and `NAME.tmp → NAME` (atomic renames).
+
+Opening tries `NAME`, then `NAME.tmp`, then `NAME.bak`, moving on only when a copy is
+damaged (never on wrong credentials). Fallback copies must pass the whole-file checksum
+first. A `NAME.tmp` exists only when a save stopped after writing it; every save overwrites
+it, so a complete one is never older than `NAME`. If the tmp opens, the interrupted save is
+finished on the spot: a damaged `NAME` is kept as `NAME.corrupt-<ms>`, then
+`NAME.tmp → NAME`. Without this step the next save would truncate the tmp while the session
+still reads from it. If only `NAME.bak` opens, the next save keeps the damaged `NAME` as
+`NAME.corrupt-<ms>` instead of overwriting the `.bak`.
 
 ## Versioning / migrations
 

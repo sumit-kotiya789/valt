@@ -37,7 +37,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['packages/cli/**', 'scripts/**'],
+    files: ['packages/cli/**', '**/scripts/**'],
     rules: { 'no-console': 'off' },
   },
 );

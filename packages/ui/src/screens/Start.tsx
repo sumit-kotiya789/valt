@@ -40,6 +40,7 @@ export function StartScreen() {
   useEffect(() => {
     platform.recents().then(setRecents, () => setRecents([]));
   }, [platform, mode]);
+  useEffect(() => platform.onOpenRequest?.(setLoc), [platform]);
 
   if (loc) return <Unlock loc={loc} onCancel={() => setLoc(null)} />;
   if (mode === 'create') return <CreateVault onCancel={() => setMode('home')} />;
@@ -434,10 +435,12 @@ export function Unlock({ loc, onCancel }: { loc?: VaultLocation; onCancel?: () =
     vault: Vault;
     openedFrom?: string;
     attempts?: { path: string; error: string }[];
+    recovered?: string;
   }) => {
     th.ok();
     setPw('');
-    if (s.attempts?.length && s.openedFrom)
+    if (s.recovered) toast(t('recoveredSave'), 'error');
+    else if (s.attempts?.length && s.openedFrom)
       toast(
         t('openedFallback', {
           file: s.openedFrom.split(/[\\/]/).pop() ?? '',
@@ -531,6 +534,8 @@ export function Unlock({ loc, onCancel }: { loc?: VaultLocation; onCancel?: () =
               onClick={async () => {
                 const vk = await platform.biometric!.load(vaultId!).catch(() => null);
                 if (vk) await attempt({ vaultKey: vk });
+                // enrolment can vanish (biometrics changed): hide the button then
+                else setBio(await platform.biometric!.enabled(vaultId!).catch(() => false));
                 vk?.fill(0);
               }}
             >

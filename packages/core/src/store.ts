@@ -35,6 +35,8 @@ export interface OpenedVault {
   /** File actually loaded; differs from `path` when a fallback generation was used. */
   openedFrom: string;
   attempts: OpenAttempt[];
+  /** Set when an interrupted save was finished from this tmp file during open. */
+  recovered?: string;
 }
 
 /** Errors that mean "this copy is damaged", as opposed to wrong credentials. */
@@ -52,8 +54,9 @@ const DAMAGE = new Set([
 async function candidates(fs: VaultFs, path: string): Promise<string[]> {
   const out: string[] = [];
   if (await fs.exists(path)) out.push(path);
-  // a complete tmp only matters if the live file vanished mid-rename
-  else if (await fs.exists(tmpPath(path))) out.push(tmpPath(path));
+  // A tmp exists only if a save stopped after writing it. If it is complete it is at least as
+  // new as the live file (every save overwrites it), so it beats the .bak.
+  if (await fs.exists(tmpPath(path))) out.push(tmpPath(path));
   if (await fs.exists(bakPath(path))) out.push(bakPath(path));
   return out;
 }
@@ -67,7 +70,7 @@ export async function openVaultFile(
   fs: VaultFs,
   path: string,
   creds: Credentials,
-  opts: { staging?: Staging; kdfFn?: KdfFn } = {},
+  opts: { staging?: Staging; kdfFn?: KdfFn; now?: number } = {},
 ): Promise<OpenedVault> {
   const attempts: OpenAttempt[] = [];
   const list = await candidates(fs, path);
@@ -82,6 +85,8 @@ export async function openVaultFile(
         await checkFileChecksum(src, footer);
       }
       const vault = await Vault.open(src, creds, opts);
+      if (p === tmpPath(path))
+        return await finishInterruptedSave(fs, path, vault, attempts, opts.now);
       return { vault, openedFrom: p, attempts };
     } catch (e) {
       await src?.close?.();
@@ -90,6 +95,26 @@ export async function openVaultFile(
     }
   }
   throw new VaultError('TAMPERED', `no readable copy (${attempts.map((a) => a.code).join(', ')})`);
+}
+
+/**
+ * The tmp opened and verified (whole-file checksum, MACs, credentials): complete the renames
+ * the crashed save did not get to. A damaged live file is kept as NAME.corrupt-<time>.
+ * Without this, the next save would truncate NAME.tmp while the session still reads from it.
+ */
+async function finishInterruptedSave(
+  fs: VaultFs,
+  path: string,
+  vault: Vault,
+  attempts: OpenAttempt[],
+  now = Date.now(),
+): Promise<OpenedVault> {
+  const tmp = tmpPath(path);
+  await vault.detachSource();
+  if (await fs.exists(path)) await fs.rename(path, `${path}.corrupt-${now}`);
+  await fs.rename(tmp, path);
+  vault.attachSource(await fs.openRead(path));
+  return { vault, openedFrom: path, attempts, recovered: tmp };
 }
 
 /** Thrown with the step name so crash tests can tell where a failure happened. */

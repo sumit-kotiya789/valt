@@ -64,6 +64,9 @@ const en = {
   newPasswordRequired: 'Set a new master password',
   waitBeforeRetry: 'Too many attempts. Wait {s} s.',
   biometricUnlock: 'Unlock with biometrics',
+  usePassword: 'Use password',
+  recoveredSave:
+    'The last save was interrupted. It was complete, so it has now been finished and opened. Make a backup.',
   openedFallback: 'The vault file was damaged. Opened the previous copy ({file}). Details: {why}',
 
   // main

@@ -59,6 +59,8 @@ export interface Platform {
   openExternally?(name: string, data: AsyncIterable<Uint8Array>): Promise<void>;
   /** Best-effort overwrite + delete of temp files from openExternally. */
   wipeTemps?(): Promise<void>;
+  /** The OS asked us to open a vault (file association, "Open with"). Returns unsubscribe. */
+  onOpenRequest?(cb: (loc: VaultLocation) => void): () => void;
   /** Called when the OS backgrounds/minimises/sleeps the app. Returns unsubscribe. */
   onBackground(cb: () => void): () => void;
   biometric?: {
