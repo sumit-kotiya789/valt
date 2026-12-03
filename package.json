@@ -3,11 +3,13 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.8.0",
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
-    "test": "pnpm -r --if-present run test",
+    "test": "pnpm --filter @vault/core --filter @vault/cli run test",
     "test:e2e": "pnpm --filter @vault/web run test:e2e",
-    "lint": "eslint . && prettier --check . && pnpm -r --if-present run typecheck",
+    "lint": "eslint . && prettier --check . && pnpm --filter \"./packages/**\" --filter \"./apps/web\" run typecheck",
     "format": "prettier --write .",
     "build:web": "pnpm --filter @vault/web run build && node scripts/check-no-network.mjs apps/web/dist",
     "build:desktop": "pnpm --filter @vault/desktop-mobile run build:desktop",

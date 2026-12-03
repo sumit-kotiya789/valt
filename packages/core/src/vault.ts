@@ -410,6 +410,18 @@ export class Vault {
     this.dirty++;
   }
 
+  /** True if the credentials open this vault's header (re-derives; costs one KDF run). */
+  async checkCredentials(c: Credentials): Promise<boolean> {
+    try {
+      const { vk } = await this.recoverVk(c);
+      const same = !!this.vk && sodium().memcmp(vk, this.vk);
+      wipe(vk);
+      return same;
+    } catch {
+      return false;
+    }
+  }
+
   /** Confirms the current password, then re-wraps VK with stronger Argon2id params. */
   async upgradeKdf(
     password: string,
