@@ -21,7 +21,12 @@ c.bundle.shortDescription = branding.description;
 c.bundle.longDescription = branding.description;
 c.bundle.fileAssociations[0].name = `${branding.appName} file`;
 c.bundle.fileAssociations[0].description = `${branding.appName} file`;
-const after = JSON.stringify(c, null, 2) + '\n';
+// format like the rest of the repo so a build never dirties the tree by itself
+const prettier = await import('prettier');
+const after = await prettier.format(JSON.stringify(c, null, 2), {
+  ...(await prettier.resolveConfig(confPath)),
+  filepath: confPath,
+});
 if (after !== before) {
   writeFileSync(confPath, after);
   console.log('tauri.conf.json updated from branding.config.ts');

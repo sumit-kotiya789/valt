@@ -6,7 +6,7 @@
 //  - FLAG_SECURE on the activity (no screenshots, screen recording or recent-apps preview)
 //  - allowBackup=false + data extraction rules that exclude everything (cloud backup and
 //    device-to-device transfer)
-//  - INTERNET permission removed from release builds (only `tauri android dev` needs it)
+//  - network permissions removed from release builds (only `tauri android dev` needs them)
 //  - native plugin (SAF + biometric Keystore) copied in, kept from R8 shrinking
 //  - optional release signing from keystore.properties
 import { execFileSync } from 'node:child_process';
@@ -100,6 +100,8 @@ write(
     xmlns:tools="http://schemas.android.com/tools">
     <!-- Only the dev server (tauri android dev) needs this. Release APKs have no network. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 </manifest>
 `,
 );
