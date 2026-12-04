@@ -47,6 +47,14 @@ async function tapNative(re, timeout = 20_000) {
   throw new Error(`native element ${re} not found`);
 }
 
+/** A fill leaves the soft keyboard up, and Playwright taps a panned viewport off target. */
+async function hideKeyboard(page) {
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.waitForFunction(
+    () => innerHeight - visualViewport.height < 2 && visualViewport.offsetTop === 0,
+  );
+}
+
 async function connect() {
   const [device] = await _android.devices();
   if (!device) throw new Error('no adb device');
@@ -104,6 +112,7 @@ await page.getByRole('button', { name: 'Create new vault' }).click();
 await page.getByLabel('Vault name').fill(NAME);
 await page.getByLabel('Master password', { exact: true }).fill(PW);
 await page.getByLabel('Confirm password').fill(PW);
+await hideKeyboard(page);
 await page.getByRole('button', { name: 'Next' }).click();
 console.log('  picker:', await tapNative(/^(SAVE|Save)$/));
 await page.getByTestId('recovery-key').waitFor({ timeout: 60_000 });
@@ -122,11 +131,13 @@ const d = page.getByRole('dialog', { name: 'New env set' });
 await d.getByLabel('Project').fill('mobile');
 await d.getByLabel('Environment').fill('prod');
 await d.getByLabel('Paste .env contents').fill('TOKEN=from-android\n');
+await hideKeyboard(page);
 await d.getByRole('button', { name: 'Save', exact: true }).click();
 await page.getByTestId('env-table').waitFor();
 await sleep(4000); // autosave
 await page.getByTestId('lock').click();
 await page.getByLabel('Master password').fill(PW);
+await hideKeyboard(page);
 await page.getByRole('button', { name: 'Unlock' }).click();
 await page.getByTestId('env-table').or(page.getByTestId('item-list')).waitFor();
 ok(true, 'lock/unlock with saved changes');
@@ -142,8 +153,9 @@ await page
   .first()
   .click({ timeout: 60_000 });
 await page.getByLabel('Master password').fill(PW);
+await hideKeyboard(page);
 await page.getByRole('button', { name: 'Unlock' }).click();
-await page.getByText('mobile').first().waitFor({ timeout: 60_000 });
+await page.getByText('mobile').filter({ visible: true }).first().waitFor({ timeout: 60_000 });
 ok(true, 'recent vault reopens after restart (persisted grant)');
 await browser.close().catch(() => {});
 
