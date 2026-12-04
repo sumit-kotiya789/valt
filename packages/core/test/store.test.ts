@@ -4,6 +4,7 @@ import {
   getSodium,
   MemoryFs,
   openVaultFile,
+  peekVaultId,
   saveVaultFile,
   searchItems,
   tmpPath,
@@ -30,6 +31,11 @@ const titles = (v: Vault) =>
     .sort();
 
 describe('crash-safe save', () => {
+  it('peekVaultId reads the id without credentials', async () => {
+    const { fs, vault } = await setup();
+    expect(await peekVaultId(fs, P)).toBe(vault.vaultId);
+  });
+
   it('first save creates the file; second keeps .bak; no tmp left', async () => {
     const { fs, vault } = await setup();
     expect([...fs.files.keys()]).toEqual([P]);

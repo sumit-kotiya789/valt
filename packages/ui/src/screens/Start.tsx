@@ -424,7 +424,13 @@ export function Unlock({ loc, onCancel }: { loc?: VaultLocation; onCancel?: () =
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [bio, setBio] = useState(false);
-  const vaultId = session?.vault.vaultId;
+  // Fresh open (e.g. after Android killed the app): no session yet, so read the id from the header.
+  const [peeked, setPeeked] = useState<string>();
+  const vaultId = loc ? peeked : session?.vault.vaultId;
+
+  useEffect(() => {
+    if (loc?.peekId && platform.biometric) loc.peekId().then(setPeeked, () => {});
+  }, [loc, platform]);
 
   useEffect(() => {
     if (vaultId && platform.biometric)

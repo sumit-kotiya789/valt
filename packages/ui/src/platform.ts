@@ -5,6 +5,7 @@
 import {
   MemoryStaging,
   openVaultFile,
+  peekVaultId,
   saveVaultFile,
   writeCopy,
   type ByteSink,
@@ -24,6 +25,8 @@ export interface VaultLocation {
   /** Stable key for the recent list. */
   key: string;
   open(creds: Credentials, kdfFn: KdfFn): Promise<OpenedVault>;
+  /** Vault id from the plaintext header, before unlock (finds a biometric enrolment). */
+  peekId?(): Promise<string>;
   save(vault: Vault, o: { compact?: boolean; openedFrom?: string }): Promise<void>;
   /** False when saving means "download a new copy" (web fallback). */
   inPlace: boolean;
@@ -90,6 +93,7 @@ export function fsLocation(
     inPlace: true,
     open: async (creds, kdfFn) =>
       openVaultFile(fs, path, creds, { kdfFn, staging: await staging() }),
+    peekId: () => peekVaultId(fs, path),
     save: (vault, o) => saveVaultFile(fs, path, vault, o),
     staging,
     writeBeside: async (suffix, vault) => {

@@ -6,7 +6,8 @@
  *
  * At every instant at least one complete, verified generation exists on disk.
  */
-import type { ByteSink, ByteSource, Staging } from './bytes.ts';
+import { toHex, type ByteSink, type ByteSource, type Staging } from './bytes.ts';
+import { decodeHeader, HEADER_LEN } from './format.ts';
 import { isVaultError, VaultError } from './errors.ts';
 import type { KdfFn } from './keys.ts';
 import { checkFileChecksum, readStructure, Vault, type Credentials } from './vault.ts';
@@ -59,6 +60,16 @@ async function candidates(fs: VaultFs, path: string): Promise<string[]> {
   if (await fs.exists(tmpPath(path))) out.push(tmpPath(path));
   if (await fs.exists(bakPath(path))) out.push(bakPath(path));
   return out;
+}
+
+/** Vault id from the plaintext header, without credentials (finds a biometric enrolment). */
+export async function peekVaultId(fs: VaultFs, path: string): Promise<string> {
+  const src = await fs.openRead(path);
+  try {
+    return toHex(decodeHeader(await src.read(0, HEADER_LEN)).vaultId);
+  } finally {
+    await src.close?.();
+  }
 }
 
 /**
