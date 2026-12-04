@@ -98,20 +98,40 @@ const tauriFs: VaultFs = {
   remove: (path) => call('fs_remove', { path }),
 };
 
-/** Ciphertext scratch file in the app cache dir (wiped at startup and exit). */
+/**
+ * Ciphertext scratch file in the app cache dir (wiped at startup and exit). Created on first
+ * use; dispose() deletes it and the next append starts a new one.
+ */
 async function staging(): Promise<Staging> {
-  const path = await call<string>('staging_create');
-  const { id } = await call<Opened>('fs_open', { path, mode: 'rw' });
+  let file: Promise<{ path: string; id: number }> | null = null;
   let size = 0;
+  const open = () =>
+    (file ??= (async () => {
+      const path = await call<string>('staging_create');
+      const { id } = await call<Opened>('fs_open', { path, mode: 'rw' });
+      return { path, id };
+    })().catch((e: unknown) => {
+      file = null;
+      throw e;
+    }));
   return {
     async append(d) {
+      const { id } = await open();
       const at = size;
       size += d.length;
       await writeAt(id, at, d);
       return at;
     },
-    read: (o, l) => readAt(id, o, l),
+    async read(o, l) {
+      if (!file) throw new VaultError('TRUNCATED', 'staging');
+      return readAt((await file).id, o, l);
+    },
     async dispose() {
+      const f = file;
+      file = null;
+      size = 0;
+      if (!f) return;
+      const { path, id } = await f;
       await call('fs_close', { id }).catch(() => {});
       await call('fs_remove', { path }).catch(() => {});
     },

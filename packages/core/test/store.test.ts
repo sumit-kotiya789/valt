@@ -8,6 +8,7 @@ import {
   searchItems,
   tmpPath,
   Vault,
+  verifyVault,
   writeCopy,
 } from '../src/index.ts';
 import { pattern, PW, TEST_KDF } from './helpers.ts';
@@ -154,5 +155,76 @@ describe('crash-safe save', () => {
     await writeCopy(fs, '/v/backup.vault', vault);
     const r = await openVaultFile(fs, '/v/backup.vault', { password: PW });
     expect(titles(r.vault)).toEqual(['one']);
+  });
+});
+
+describe('session after a save', () => {
+  const text = async (v: Vault, title: string) => {
+    const it = searchItems(v.index).find((i) => i.title === title)!;
+    let n = 0;
+    for await (const p of v.readFile(it.id)) n += p.length;
+    return n;
+  };
+
+  it('a new vault unlocks again after save + lock (header MAC adopted)', async () => {
+    const { vault } = await setup();
+    vault.lock();
+    await vault.unlock({ password: PW });
+    expect(titles(vault)).toEqual(['one']);
+  });
+
+  it('unlocks with the new password after a saved password change + lock', async () => {
+    const { fs, vault } = await setup();
+    const pw2 = 'another long password 456';
+    await vault.changePassword(pw2, { allowWeak: true });
+    await saveVaultFile(fs, P, vault);
+    vault.lock();
+    await expect(vault.unlock({ password: PW })).rejects.toMatchObject({
+      code: 'WRONG_PASSWORD',
+    });
+    await vault.unlock({ password: pw2 });
+    expect(titles(vault)).toEqual(['one']);
+  });
+
+  it('edits made during a save are written consistently and kept for the next save', async () => {
+    const { fs, vault } = await setup();
+    vault.addItem({ title: 'two', data: { kind: 'note', markdown: '' } });
+    let during: Promise<unknown> | null = null;
+    let late: Promise<unknown> | null = null;
+    fs.fault = (op) => {
+      // mid-write: the file being written must not pick this up half-done
+      if (op === 'write' && !during) {
+        vault.addItem({ title: 'during-write', data: { kind: 'note', markdown: '' } });
+        during = vault.addFile({ name: 'file-during-write', data: pattern(90_000, 5) });
+      }
+      // after the write, before commit
+      if (op === 'rename' && !late)
+        late = vault.addFile({ name: 'file-before-commit', data: pattern(80_000, 9) });
+    };
+    await saveVaultFile(fs, P, vault);
+    fs.fault = null;
+    await during;
+    await late;
+    expect(vault.dirty).toBeGreaterThan(0);
+    const written = await fs.openRead(P);
+    expect((await verifyVault(written, { password: PW }, { deep: true })).ok).toBe(true);
+    expect(await text(vault, 'file-during-write')).toBe(90_000);
+    expect(await text(vault, 'file-before-commit')).toBe(80_000);
+    expect(await text(vault, 'one')).toBe(150_000);
+
+    await saveVaultFile(fs, P, vault);
+    expect(vault.dirty).toBe(0);
+    const r = await openVaultFile(fs, P, { password: PW });
+    expect(titles(r.vault)).toEqual([
+      'during-write',
+      'file-before-commit',
+      'file-during-write',
+      'one',
+      'two',
+    ]);
+    expect(await text(r.vault, 'file-before-commit')).toBe(80_000);
+    expect((await verifyVault(await fs.openRead(P), { password: PW }, { deep: true })).ok).toBe(
+      true,
+    );
   });
 });

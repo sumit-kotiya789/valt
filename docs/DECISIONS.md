@@ -49,10 +49,18 @@ Each entry: what, why, consequence.
 
 ## Safety
 
-- **Fallback order on open:** live file → `.tmp` (only if the live file is missing, and only
-  if its full checksum passes) → `.bak`. Wrong credentials are never treated as damage.
-  When a session came from a fallback copy, the next save keeps the damaged live file as
+- **Fallback order on open:** live file → `.tmp` (only if its full checksum passes) →
+  `.bak`. Wrong credentials are never treated as damage. A complete `.tmp` is never older than
+  the live file (each save overwrites it), so it outranks `.bak`. Opening from `.tmp`
+  **finishes the interrupted save** (damaged live → `NAME.corrupt-<ms>`, `.tmp` → live);
+  otherwise the next save would truncate the `.tmp` the session is reading from. When a
+  session came from `.bak`, the next save keeps the damaged live file as
   `NAME.corrupt-<ms>` instead of overwriting the good `.bak`.
+- **Editing during a save is allowed.** Autosave runs while you keep working, so `writeTo`
+  writes a snapshot taken when it starts (one extra JSON copy of the index per save).
+  `commit()` keeps whatever changed meanwhile (new staged files, header changes, the dirty
+  count) for the next save, instead of the simpler "save marks everything clean". Staging is
+  emptied only when nothing is staged or still being added.
 - **Trash retention purge runs on open** for items deleted more than 30 days ago. Their blobs
   remain (orphaned) until Compact, and the `.bak`/backups still contain them.
 - **Replace import** writes a verified `NAME.pre-replace-<stamp>.vault` copy (including unsaved
@@ -70,7 +78,8 @@ Each entry: what, why, consequence.
   (memory on web, a hidden `.vault-staging-*` file next to the vault in the CLI, a file in
   the app cache dir on desktop/Android, wiped at startup and exit).
   Only ciphertext is ever written there. This keeps 200 MB+ imports memory-bounded
-  (tested: < 100 MiB growth for a 210 MB file).
+  (tested: < 100 MiB growth for a 210 MB file). Disk-backed staging creates its file on
+  first use and starts a new one after each save empties it.
 - **Dependencies added** (each with a reason): libsodium-wrappers-sumo (crypto),
   fast-check (fuzz/property tests, dev only), vitest/eslint/prettier/typescript (tooling).
 
@@ -123,7 +132,7 @@ Each entry: what, why, consequence.
 
 ## Desktop (Tauri 2)
 
-- **No fs plugin.** The web view gets 20 narrow commands (`src-tauri/src/files.rs`). The
+- **No fs plugin.** The web view gets 25 narrow commands (`src-tauri/src/files.rs`). The
   Rust side keeps an allowlist: a path becomes usable only when the user picks it in a native
   dialog, opens it from the OS (file association), or it is in the recent list. Writes are
   limited to that path plus the fixed sibling names of the save protocol (`.tmp`, `.bak`,

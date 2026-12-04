@@ -572,13 +572,8 @@ pub fn staging_create<R: Runtime>(app: AppHandle<R>, files: State<'_, Files>) ->
     Ok(s)
 }
 
-/// Creates a temp file for "open in another app" and returns a write handle to it.
-#[tauri::command(async)]
-pub fn ext_create<R: Runtime>(
-    app: AppHandle<R>,
-    files: State<'_, Files>,
-    name: String,
-) -> Res<Opened> {
+/// File name for a decrypted temp copy: no separators, no leading dots, no Windows device names.
+fn temp_name(name: &str) -> String {
     let safe: String = name
         .chars()
         .map(|c| {
@@ -589,8 +584,35 @@ pub fn ext_create<R: Runtime>(
             }
         })
         .collect();
-    let safe = safe.trim_start_matches('.');
-    let safe = if safe.is_empty() { "file" } else { safe };
+    let safe = safe.trim_start_matches('.').trim_end_matches(['.', ' ']);
+    // CON, NUL, COM1... would open a device instead of a file on Windows
+    let stem = safe
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit());
+    if safe.is_empty() {
+        "file".into()
+    } else if device {
+        format!("_{safe}")
+    } else {
+        safe.into()
+    }
+}
+
+/// Creates a temp file for "open in another app" and returns a write handle to it.
+#[tauri::command(async)]
+pub fn ext_create<R: Runtime>(
+    app: AppHandle<R>,
+    files: State<'_, Files>,
+    name: String,
+) -> Res<Opened> {
+    let safe = temp_name(&name);
     let dir = area(&app, "open")?.join(unique());
     fs::create_dir_all(&dir).map_err(io_err)?;
     let p = dir.join(safe);
@@ -712,6 +734,19 @@ mod tests {
         ] {
             assert!(!suffix_ok(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn temp_names() {
+        assert_eq!(temp_name("report.pdf"), "report.pdf");
+        assert_eq!(temp_name("../../etc/passwd"), "_.._etc_passwd");
+        assert_eq!(temp_name(r"..\x.txt"), "_x.txt");
+        assert_eq!(temp_name("con.txt"), "_con.txt");
+        assert_eq!(temp_name("NUL"), "_NUL");
+        assert_eq!(temp_name("com7.log"), "_com7.log");
+        assert_eq!(temp_name("compact.log"), "compact.log");
+        assert_eq!(temp_name("..."), "file");
+        assert_eq!(temp_name("a.txt. "), "a.txt");
     }
 
     #[test]

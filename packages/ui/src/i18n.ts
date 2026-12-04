@@ -248,6 +248,8 @@ const en = {
   upgradeKdf: 'Upgrade unlock hardness',
   upgradeKdfDone: 'Unlock hardness upgraded.',
   compact: 'Compact vault',
+  keyfileDropped:
+    'This vault also needs a keyfile. After changing the password here, only the new password is needed.',
   compactHelp: 'Rewrites the file without permanently deleted data ({size} reclaimable).',
   compacted: 'Vault compacted.',
   enableBiometric: 'Unlock with biometrics on this device',

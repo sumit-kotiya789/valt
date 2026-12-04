@@ -2,7 +2,13 @@
 import { open, rename, rm, stat, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { ByteSink, ByteSource, Staging, VaultFs } from '@vault/core';
+import {
+  VaultError,
+  type ByteSink,
+  type ByteSource,
+  type Staging,
+  type VaultFs,
+} from '@vault/core';
 
 async function readAt(fh: FileHandle, offset: number, length: number): Promise<Uint8Array> {
   const buf = new Uint8Array(length);
@@ -61,20 +67,39 @@ export const nodeFs: VaultFs = {
   remove: (p) => rm(p, { force: true }),
 };
 
-/** Ciphertext-only scratch file next to the vault, so huge files never sit in RAM. */
+/**
+ * Ciphertext-only scratch file next to the vault, so huge files never sit in RAM. Created on
+ * first use; dispose() deletes it and the next append starts a new one.
+ */
 export async function fileStaging(nearPath: string): Promise<Staging> {
-  const path = join(dirname(nearPath), `.vault-staging-${randomBytes(6).toString('hex')}`);
-  const fh = await open(path, 'w+');
+  let file: Promise<{ path: string; fh: FileHandle }> | null = null;
   let size = 0;
+  const get = () =>
+    (file ??= (async () => {
+      const path = join(dirname(nearPath), `.vault-staging-${randomBytes(6).toString('hex')}`);
+      return { path, fh: await open(path, 'w+') };
+    })().catch((e: unknown) => {
+      file = null;
+      throw e;
+    }));
   return {
     async append(d) {
+      const { fh } = await get();
       const at = size;
-      await fh.write(d, 0, d.length, at);
       size += d.length;
+      await fh.write(d, 0, d.length, at);
       return at;
     },
-    read: (o, l) => readAt(fh, o, l),
+    async read(o, l) {
+      if (!file) throw new VaultError('TRUNCATED', 'staging');
+      return readAt((await file).fh, o, l);
+    },
     async dispose() {
+      const f = file;
+      file = null;
+      size = 0;
+      if (!f) return;
+      const { path, fh } = await f;
       await fh.close().catch(() => {});
       await rm(path, { force: true });
     },

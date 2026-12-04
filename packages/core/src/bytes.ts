@@ -18,7 +18,8 @@ export interface ByteSink {
 
 /**
  * Holding area for ciphertext of blobs added since the last save. Only ciphertext ever
- * goes here, so a disk-backed implementation never writes plaintext.
+ * goes here, so a disk-backed implementation never writes plaintext. dispose() empties it
+ * and frees its storage; it must stay usable afterwards (offsets start again at 0).
  */
 export interface Staging {
   append(data: Uint8Array): Promise<number>;

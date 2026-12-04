@@ -189,12 +189,41 @@ test.describe('files', () => {
     await expect
       .poll(() => existsSync(`${file}.bak`) && !existsSync(`${file}.tmp`), { timeout: 15_000 })
       .toBe(true);
+
+    // another file after that save: the save disposed the staging file, so this needs a new one
+    await page.getByTestId('file-input').setInputFiles({
+      name: 'third.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('third file after a save'),
+    });
+    await page.getByRole('option', { name: /third\.txt/ }).click();
+    await expect(page.getByText('third file after a save')).toBeVisible();
+    await page.keyboard.press('Control+s');
+    await expect
+      .poll(
+        () => {
+          try {
+            return cli(['ls', file, '--json']).includes('third.txt');
+          } catch {
+            return false; // read between the two renames
+          }
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(true);
+
+    // lock + unlock re-reads the saved file with the session's header
+    await page.getByTestId('lock').click();
+    await page.getByLabel('Master password').fill(PW);
+    await page.getByRole('button', { name: 'Unlock' }).click();
+    await page.getByRole('option', { name: /third\.txt/ }).click();
+    await expect(page.getByText('third file after a save')).toBeVisible();
     await page.getByTestId('lock').click();
     await expect(page.getByRole('button', { name: 'Unlock' })).toBeVisible();
     await quit();
 
     const titles = JSON.parse(cli(['ls', file, '--json'])).map((i: { title: string }) => i.title);
-    expect(titles.sort()).toEqual(['hello.txt', 'second.txt']);
+    expect(titles.sort()).toEqual(['hello.txt', 'second.txt', 'third.txt']);
     expect(cli(['verify', file, '--deep'])).toContain('PASS');
   });
 });

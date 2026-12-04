@@ -89,6 +89,11 @@ export interface WriteResult {
   size: number;
   /** Blobs written from staging (new ciphertext) rather than copied from the old file. */
   fresh: Id[];
+  /** The header as written (with raw bytes and MAC), and the session header it came from. */
+  header: Header;
+  from: Header;
+  /** Value of `dirty` when the write started. */
+  dirty: number;
 }
 
 /** Structural checks that need no key: header checksum, footer extents. */
@@ -148,6 +153,8 @@ export class Vault {
   private snapshot: { nonce: Uint8Array; ct: Uint8Array } | null = null;
   private kdfFn: KdfFn | undefined;
   private busy = false;
+  /** putBlob calls still appending to staging. */
+  private putting = 0;
   /** Number of unsaved changes. */
   dirty = 0;
   /** Set after recovery-key unlock: caller must set a new master password before saving. */
@@ -466,14 +473,19 @@ export class Vault {
   async putBlob(data: ByteInput): Promise<BlobRef> {
     const keys = this.k();
     let first = -1;
-    const meta = await encryptBlob(data, keys.blobKey, async (ct) => {
-      const at = await this.staging.append(ct);
-      if (first < 0) first = at;
-    });
-    const ref: BlobRef = { ...meta, offset: first };
-    this.index.blobs[ref.id] = ref;
-    this.staged.add(ref.id);
-    return ref;
+    this.putting++;
+    try {
+      const meta = await encryptBlob(data, keys.blobKey, async (ct) => {
+        const at = await this.staging.append(ct);
+        if (first < 0) first = at;
+      });
+      const ref: BlobRef = { ...meta, offset: first };
+      this.index.blobs[ref.id] = ref;
+      this.staged.add(ref.id);
+      return ref;
+    } finally {
+      this.putting--;
+    }
   }
 
   readBlob(id: Id): AsyncGenerator<Uint8Array> {
@@ -767,6 +779,8 @@ export class Vault {
   /**
    * Streams a complete vault file into `sink`. Does not change session state: call
    * commit() once the file is safely in place. Orphaned blobs are kept unless `compact`.
+   * Writes the state as it was when called: edits made while it awaits IO are not mixed in
+   * (they stay unsaved and are kept by commit()).
    */
   async writeTo(sink: ByteSink, o: { compact?: boolean } = {}): Promise<WriteResult> {
     if (this.needsNewPassword) throw new VaultError('INVALID', 'set a new password first');
@@ -775,6 +789,11 @@ export class Vault {
     try {
       const s = sodium();
       const keys = this.k();
+      const from = this.header;
+      const dirty = this.dirty;
+      const index = JSON.parse(JSON.stringify(this.index)) as VaultIndex;
+      const staged = new Set(this.staged);
+      const source = this.source;
       const hash = s.crypto_generichash_init(null, 32);
       let pos = 0;
       const out = async (b: Uint8Array) => {
@@ -782,19 +801,22 @@ export class Vault {
         await sink.write(b);
         pos += b.length;
       };
-      const body = encodeHeaderBody(this.header);
+      const body = encodeHeaderBody(from);
       const mac = headerMac(body, keys.metaKey);
       await out(body);
       await out(mac);
 
       const blobs: Record<Id, BlobRef> = {};
       const fresh: Id[] = [];
-      const ordered = Object.values(this.index.blobs).sort((a, b) => a.id.localeCompare(b.id));
+      const ordered = Object.values(index.blobs).sort((a, b) => a.id.localeCompare(b.id));
       for (const ref of ordered) {
-        if (ref.orphan && (o.compact || this.staged.has(ref.id))) continue;
+        if (ref.orphan && (o.compact || staged.has(ref.id))) continue;
         blobs[ref.id] = { ...ref, offset: pos };
-        if (this.staged.has(ref.id)) fresh.push(ref.id);
-        const read = this.reader(ref.id);
+        if (staged.has(ref.id)) fresh.push(ref.id);
+        if (!staged.has(ref.id) && !source) throw new VaultError('NOT_FOUND', 'blob source');
+        const read = staged.has(ref.id)
+          ? (off: number, len: number) => this.staging.read(off, len)
+          : (off: number, len: number) => source!.read(off, len);
         for (let done = 0; done < ref.length;) {
           const n = Math.min(1 << 20, ref.length - done);
           await out(await read(ref.offset + done, n));
@@ -803,11 +825,11 @@ export class Vault {
       }
       const blobLength = pos - HEADER_LEN;
 
-      const json = utf8.encode(JSON.stringify({ ...this.index, blobs }));
+      const json = utf8.encode(JSON.stringify({ ...index, blobs }));
       const nonce = randomBytes(24);
       const ct = s.crypto_aead_xchacha20poly1305_ietf_encrypt(
         json,
-        indexAd(this.header.vaultId, mac),
+        indexAd(from.vaultId, mac),
         null,
         nonce,
         keys.indexKey,
@@ -829,7 +851,14 @@ export class Vault {
       );
       await sink.write(footer);
       await sink.sync?.();
-      return { blobs, size: pos + FOOTER_LEN, fresh };
+      return {
+        blobs,
+        size: pos + FOOTER_LEN,
+        fresh,
+        header: { ...from, raw: body, mac },
+        from,
+        dirty,
+      };
     } finally {
       this.busy = false;
     }
@@ -853,15 +882,27 @@ export class Vault {
     }
   }
 
-  /** Switches the session to the newly written file. */
+  /**
+   * Switches the session to the newly written file. Edits made during the save (new blobs
+   * still in staging, header changes, the dirty count) are kept for the next save.
+   */
   async commit(newSource: ByteSource, r: WriteResult): Promise<void> {
     const old = this.source;
     this.source = newSource;
-    this.index.blobs = r.blobs;
-    this.staged.clear();
-    await this.staging.dispose();
+    // unlock after lock re-reads the file, so it needs the header as written (raw + MAC)
+    if (this.header === r.from) this.header = r.header;
+    const blobs: Record<Id, BlobRef> = {};
+    for (const [id, ref] of Object.entries(this.index.blobs)) {
+      const w = r.blobs[id];
+      if (w) blobs[id] = { ...ref, offset: w.offset };
+      else if (this.staged.has(id) && !ref.orphan) blobs[id] = ref; // added during the save
+      // else: an orphan dropped by compaction or a staged orphan; nothing references it
+    }
+    this.index.blobs = blobs;
+    for (const id of this.staged) if (!blobs[id] || r.blobs[id]) this.staged.delete(id);
+    if (!this.staged.size && !this.putting) await this.staging.dispose();
     if (old && old !== newSource) await old.close?.();
-    this.dirty = 0;
+    this.dirty = Math.max(0, this.dirty - r.dirty);
   }
 
   /** Releases the source handle (before renames on platforms that lock open files). */

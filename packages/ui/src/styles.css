@@ -97,3 +97,21 @@ body {
     inset: 0;
   }
 }
+
+/* Shown only if the app never mounts (React replaces #root): e.g. an outdated Android WebView
+   that cannot parse the bundle. Pure CSS so it works when JavaScript does not. */
+.boot-hint {
+  max-width: 32rem;
+  margin: 3rem auto;
+  padding: 0 1.5rem;
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+  opacity: 0;
+  animation: boot-hint 0s 4s forwards;
+}
+@keyframes boot-hint {
+  to {
+    opacity: 1;
+  }
+}

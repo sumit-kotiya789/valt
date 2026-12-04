@@ -1,5 +1,9 @@
 /// <reference lib="webworker" />
 import sodium from 'libsodium-wrappers-sumo';
+import { lockdownNetwork } from './hardening.ts';
+
+// Workers do not inherit the page's <meta> CSP: deny network APIs here too.
+lockdownNetwork();
 
 interface Req {
   id: number;

@@ -614,6 +614,11 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               <details className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
                 <summary className="cursor-pointer font-medium">{t('changePassword')}</summary>
                 <div className="mt-3">
+                  {v.keyfileRequired && (
+                    <p role="note" className="mb-2 text-sm text-warn">
+                      {t('keyfileDropped')}
+                    </p>
+                  )}
                   <NewPasswordForm
                     submitLabel={t('changePassword')}
                     busy={busy}

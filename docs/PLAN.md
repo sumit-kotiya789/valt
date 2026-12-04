@@ -14,7 +14,9 @@ valt/
   scripts/
     check-no-network.mjs        greps built bundles for fetch/XHR/WebSocket/sendBeacon
     add-sri.mjs                 adds integrity= to the web build's index.html
-  docs/  PLAN FORMAT DECISIONS THREAT_MODEL USER_GUIDE ANDROID
+  docs/  PLAN FORMAT DECISIONS THREAT_MODEL USER_GUIDE ANDROID REPORT
+  README.md  SECURITY_REVIEW.md
+  .github/workflows/ci.yml      lint, tests, audit, no-network, E2E, desktop + Android builds
   packages/core/                pure TS vault engine (no DOM, no Node APIs)
     src/sodium.ts               libsodium init + small helpers
     src/errors.ts               VaultError with stable codes, never secret-bearing
@@ -34,7 +36,7 @@ valt/
   packages/ui/                  React + Tailwind screens shared by all shells
     src/platform.ts             Platform interface (file access, clipboard, recents, biometrics)
     src/kdf-worker.ts           Argon2id in a Web Worker
-    src/i18n/en.ts              all user-facing strings
+    src/i18n.ts                 all user-facing strings (English + Hindi overlay)
   apps/web/                     Vite static PWA (CSP, SW shell cache, _headers)
   apps/desktop-mobile/          Tauri 2 (desktop + Android), narrow Rust commands, Kotlin plugin
 ```
