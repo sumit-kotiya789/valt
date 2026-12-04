@@ -316,7 +316,7 @@ export function Main() {
         {drawer && (
           <div className="fixed inset-0 z-30 flex md:hidden" onClick={() => setDrawer(false)}>
             <aside
-              className="h-full w-72 overflow-auto bg-white shadow-xl dark:bg-slate-900"
+              className="h-full w-72 overflow-auto bg-white pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-xl dark:bg-slate-900"
               onClick={(e) => e.stopPropagation()}
             >
               {sidebar}
