@@ -1,5 +1,5 @@
 /** Modal flows: verify backup, export, import, settings, new items, generator, other-manager import. */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   DEFAULT_GENERATOR,
   exportVault,
@@ -24,6 +24,7 @@ import {
   type Vault,
   type VerifyReport,
 } from '@vault/core';
+import { branding } from '../../../../branding.config.ts';
 import { languages, setLanguage, t } from '../i18n.ts';
 import { workerKdf } from '../kdf.ts';
 import { stamp, type PickedFile } from '../platform.ts';
@@ -37,10 +38,17 @@ import {
   Modal,
   SecretInput,
   Spinner,
+  Switch,
+  cx,
   fmtSize,
   inputCls,
 } from '../ui.tsx';
-import { NewPasswordForm, RecoveryKeyView, useThrottle } from './Start.tsx';
+import { CopyButton } from './ItemDetail.tsx';
+import { backupVault, NewPasswordForm, RecoveryKeyView, useThrottle } from './Start.tsx';
+
+/** A radio option as a tappable card. */
+const radioCard =
+  'flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-line px-3 has-checked:border-brand has-checked:bg-brand/10 [&>input]:size-4 [&>input]:accent-[var(--brand)]';
 
 // ------------------------------------------------------------------ verify
 
@@ -77,7 +85,7 @@ export function VerifyDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal title={t('verifyTitle')} onClose={onClose}>
       <div className="flex flex-col gap-3">
-        <p className="text-sm text-slate-500">{t('verifyIntro')}</p>
+        <p className="text-sm text-muted">{t('verifyIntro')}</p>
         <div className="flex items-center gap-2">
           <Button onClick={async () => setFile(await platform.pickFile(['vault']))}>
             {t('pickBackup')}
@@ -225,8 +233,8 @@ export function ExportDialog({
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <p className="text-sm text-slate-500">{t('exportIntro')}</p>
-          <fieldset className="flex flex-col gap-1 text-sm">
+          <p className="text-sm text-muted">{t('exportIntro')}</p>
+          <fieldset className="flex flex-col gap-2 text-sm">
             <legend className="mb-1 font-medium">{t('scope')}</legend>
             {(
               [
@@ -235,7 +243,7 @@ export function ExportDialog({
                 ['item', t('scopeItem'), !!itemId],
               ] as const
             ).map(([v, label, enabled]) => (
-              <label key={v} className={enabled ? '' : 'opacity-40'}>
+              <label key={v} className={cx(radioCard, enabled ? '' : 'opacity-40')}>
                 <input
                   type="radio"
                   name="scope"
@@ -416,7 +424,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         )}
         {pre && (
           <>
-            <div role="status" className="rounded-lg bg-slate-100 p-3 text-sm dark:bg-slate-800">
+            <div role="status" className="rounded-lg bg-raised p-3 text-sm">
               <div data-testid="import-summary">
                 {t('importSummary', {
                   items: pre.items,
@@ -429,10 +437,13 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                 {pre.hashOk ? t('hashOk') : t('hashBad')}
               </div>
             </div>
-            <fieldset className="flex flex-col gap-1 text-sm">
+            <fieldset className="flex flex-col gap-2 text-sm">
               <legend className="mb-1 font-medium">{t('importMode')}</legend>
               {(['merge', 'replace', 'new'] as const).map((m) => (
-                <label key={m} className={m !== 'new' && !canMerge ? 'opacity-40' : ''}>
+                <label
+                  key={m}
+                  className={cx(radioCard, m !== 'new' && !canMerge ? 'opacity-40' : '')}
+                >
                   <input
                     type="radio"
                     name="mode"
@@ -445,7 +456,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
               ))}
             </fieldset>
             {mode === 'merge' && (
-              <fieldset className="flex flex-col gap-1 text-sm">
+              <fieldset className="flex flex-col gap-2 text-sm">
                 <legend className="mb-1 font-medium">{t('conflict')}</legend>
                 {(
                   [
@@ -454,7 +465,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                     ['skip', t('skip')],
                   ] as const
                 ).map(([p, label]) => (
-                  <label key={p}>
+                  <label key={p} className={radioCard}>
                     <input
                       type="radio"
                       name="policy"
@@ -494,12 +505,104 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
 
 // ------------------------------------------------------------------ settings
 
+/** A titled group of rows (Android settings style). */
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-2 px-1 text-xs font-semibold tracking-wide text-brand-fg uppercase">
+        {title}
+      </h3>
+      <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-canvas [&>*]:px-4">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+/** A row that opens something (a sheet or an action). */
+function NavRow({
+  icon,
+  label,
+  hint,
+  onClick,
+  disabled,
+}: {
+  icon: string;
+  label: string;
+  hint?: ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="flex min-h-14 w-full items-center gap-4 py-2 text-left active:bg-raised disabled:opacity-50 md:hover:bg-raised"
+    >
+      <Icon name={icon} className="size-5 text-muted" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-base md:text-sm">{label}</span>
+        {hint && <span className="mt-0.5 block text-xs text-muted">{hint}</span>}
+      </span>
+      <Icon name="chevron" className="text-muted" />
+    </button>
+  );
+}
+
+/** System / Dark / Light with a sliding highlight. */
+function ThemePicker() {
+  const { prefs, setPrefs } = useApp();
+  const opts = [
+    ['system', 'monitor', t('themeSystem')],
+    ['dark', 'moon', t('themeDark')],
+    ['light', 'sun', t('themeLight')],
+  ] as const;
+  const at = Math.max(
+    0,
+    opts.findIndex(([v]) => v === prefs.theme),
+  );
+  return (
+    <div className="py-3">
+      <div className="mb-2 text-base md:text-sm">{t('theme')}</div>
+      <div
+        role="radiogroup"
+        aria-label={t('theme')}
+        className="relative grid grid-cols-3 rounded-2xl bg-raised p-1"
+      >
+        <span
+          aria-hidden
+          className="absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-xl bg-surface shadow transition-transform duration-(--dur-slow) ease-(--ease-spring)"
+          style={{ transform: `translateX(${at * 100}%)` }}
+        />
+        {opts.map(([v, icon, label]) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={prefs.theme === v}
+            onClick={() => setPrefs({ theme: v })}
+            className={cx(
+              'relative flex min-h-11 items-center justify-center gap-2 text-sm font-medium',
+              prefs.theme === v ? 'text-fg' : 'text-muted',
+            )}
+          >
+            <Icon name={icon} />
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+type SettingsSheet =
+  'password' | 'kdf' | 'recovery' | 'export' | 'import' | 'verify' | 'generator' | null;
+
+/** Full-screen page on phones (slides in from the right), a large card elsewhere. */
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
-  const { platform, session, mutate, save, prefs, setPrefs, toast, fail, confirm } = useApp();
-  const [section, setSection] = useState<'general' | 'security' | 'data'>('general');
-  const [curPw, setCurPw] = useState('');
-  const [rk, setRk] = useState<string | null>(null);
-  const [kdf, setKdf] = useState<KdfPreset>('strong');
+  const { platform, session, mutate, save, prefs, setPrefs, toast, fail } = useApp();
+  const [sheet, setSheet] = useState<SettingsSheet>(null);
   const [busy, setBusy] = useState(false);
   const [bio, setBio] = useState<boolean | null>(null);
   const [lang, setLang] = useState('en');
@@ -508,78 +611,39 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const s = v.index.settings;
   const set = (p: Partial<Settings>) => mutate((x) => x.setSettings(p));
   const num = (k: keyof Settings, label: string, min: number, max: number) => (
-    <Field label={label}>
-      {(id) => (
+    <label className="flex min-h-14 items-center gap-4 py-2">
+      <span className="min-w-0 flex-1 text-base md:text-sm">{label}</span>
+      <span className="w-24 shrink-0">
         <Input
-          id={id}
           type="number"
+          inputMode="numeric"
           min={min}
           max={max}
+          className="text-right"
           value={String(s[k])}
           onChange={(e) =>
             set({ [k]: Math.min(max, Math.max(min, Number(e.target.value) || min)) })
           }
         />
-      )}
-    </Field>
+      </span>
+    </label>
   );
-  const checkCurrent = async () => {
-    if (await v.checkCredentials({ password: curPw })) return true;
-    toast(t('err_WRONG_PASSWORD'), 'error');
-    return false;
-  };
   if (bio === null && platform.biometric) {
     void platform.biometric.enabled(v.vaultId).then(setBio, () => setBio(false));
   }
+  const last = v.index.backup.lastBackupAt;
+  const days = last ? Math.floor((Date.now() - last) / 86_400_000) : null;
+  const close = () => setSheet(null);
 
   return (
-    <Modal title={t('settingsTitle')} onClose={onClose} wide>
-      <div className="mb-4 flex gap-1" role="tablist">
-        {(['general', 'security', 'data'] as const).map((x) => (
-          <Button
-            key={x}
-            role="tab"
-            aria-selected={section === x}
-            variant={section === x ? 'primary' : 'ghost'}
-            onClick={() => setSection(x)}
-          >
-            {x === 'general' ? t('settingsTitle') : x === 'security' ? t('password') : t('compact')}
-          </Button>
-        ))}
-      </div>
-      {section === 'general' && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {num('autoLockMinutes', t('autoLock'), 0, 240)}
-          {num('clipboardSeconds', t('clipboardSeconds'), 5, 600)}
-          {num('maxVersions', t('maxVersions'), 1, 500)}
-          {num('trashDays', t('trashDays'), 1, 3650)}
-          <Checkbox checked={s.lockOnBlur} onChange={(b) => set({ lockOnBlur: b })}>
-            {t('lockOnBlur')}
-          </Checkbox>
-          <Checkbox checked={s.searchValues} onChange={(b) => set({ searchValues: b })}>
-            {t('searchValues')}
-          </Checkbox>
-          <Checkbox checked={prefs.autoSave} onChange={(b) => setPrefs({ autoSave: b })}>
-            {t('autoSave')}
-          </Checkbox>
-          <Field label={t('theme')}>
-            {(id) => (
+    <Modal title={t('settingsTitle')} onClose={onClose} page wide>
+      <div className="flex flex-col gap-6 pt-2">
+        <Group title={t('groupGeneral')}>
+          <ThemePicker />
+          <label className="flex min-h-14 items-center gap-4 py-2">
+            <span className="min-w-0 flex-1 text-base md:text-sm">{t('language')}</span>
+            <span className="w-28 shrink-0">
               <select
-                id={id}
-                className={inputCls}
-                value={prefs.theme}
-                onChange={(e) => setPrefs({ theme: e.target.value as 'system' })}
-              >
-                <option value="system">{t('themeSystem')}</option>
-                <option value="light">{t('themeLight')}</option>
-                <option value="dark">{t('themeDark')}</option>
-              </select>
-            )}
-          </Field>
-          <Field label={t('language')}>
-            {(id) => (
-              <select
-                id={id}
                 className={inputCls}
                 value={lang}
                 onChange={(e) => (
@@ -592,151 +656,296 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                   <option key={l}>{l}</option>
                 ))}
               </select>
-            )}
-          </Field>
-          <p className="text-xs text-slate-500 sm:col-span-2">{t('shortcuts')}</p>
-        </div>
-      )}
-      {section === 'security' && (
-        <div className="flex flex-col gap-4">
-          {rk ? (
-            <>
-              <RecoveryKeyView rk={rk} vaultName={v.index.name} />
-              <Button variant="primary" onClick={() => setRk(null)}>
-                {t('done')}
-              </Button>
-            </>
-          ) : (
-            <>
-              <Field label={t('currentPassword')}>
-                {(id) => <SecretInput id={id} value={curPw} onChange={setCurPw} />}
-              </Field>
-              <details className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
-                <summary className="cursor-pointer font-medium">{t('changePassword')}</summary>
-                <div className="mt-3">
-                  {v.keyfileRequired && (
-                    <p role="note" className="mb-2 text-sm text-warn">
-                      {t('keyfileDropped')}
-                    </p>
-                  )}
-                  <NewPasswordForm
-                    submitLabel={t('changePassword')}
-                    busy={busy}
-                    onSubmit={async (pw, weak) => {
-                      setBusy(true);
-                      try {
-                        if (!(await checkCurrent())) return;
-                        await mutate((x) =>
-                          x.changePassword(pw, { allowWeak: weak, keyfile: null }),
-                        );
-                        await save();
-                        toast(t('passwordChanged'), 'success');
-                        setCurPw('');
-                      } catch (e) {
-                        fail(e);
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  />
-                </div>
-              </details>
-              <div className="flex flex-wrap items-end gap-2">
-                <Field label={t('upgradeKdf')}>
-                  {(id) => (
-                    <select
-                      id={id}
-                      className={inputCls}
-                      value={kdf}
-                      onChange={(e) => setKdf(e.target.value as KdfPreset)}
-                    >
-                      {(Object.keys(KDF_PRESETS) as KdfPreset[]).map((k) => (
-                        <option key={k} value={k}>
-                          {t(`kdf_${k}`)}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </Field>
-                <Button
-                  disabled={!curPw || busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    try {
-                      await mutate((x) => x.upgradeKdf(curPw, KDF_PRESETS[kdf]));
-                      await save();
-                      toast(t('upgradeKdfDone'), 'success');
-                    } catch (e) {
-                      fail(e);
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  {t('upgradeKdf')}
-                </Button>
-              </div>
-              <Button
-                disabled={!curPw}
-                onClick={async () => {
-                  if (!(await checkCurrent())) return;
-                  if (
-                    !(await confirm({
-                      title: t('regenRecovery'),
-                      body: t('regenRecoveryWarn'),
-                      danger: true,
-                    }))
-                  )
-                    return;
-                  setRk(await mutate((x) => x.regenerateRecoveryKey()));
-                  await save();
-                }}
-              >
-                {t('regenRecovery')}
-              </Button>
-              {platform.biometric && bio !== null && (
-                <Checkbox
-                  checked={bio}
-                  onChange={async (on) => {
-                    try {
-                      if (on) {
-                        const k = v.exportVaultKey();
-                        await platform.biometric!.store(v.vaultId, k);
-                        k.fill(0);
-                      } else await platform.biometric!.remove(v.vaultId);
-                      setBio(on);
-                    } catch (e) {
-                      fail(e);
-                    }
-                  }}
-                >
-                  {t('enableBiometric')}
-                  <div className="text-xs text-slate-500">{t('biometricHelp')}</div>
-                </Checkbox>
-              )}
-            </>
-          )}
-        </div>
-      )}
-      {section === 'data' && (
-        <div className="flex flex-col gap-4">
-          <div>
-            <p className="mb-2 text-sm">
-              {t('compactHelp', { size: fmtSize(v.stats().orphanBytes) })}
-            </p>
-            <Button
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                if (await save({ compact: true })) toast(t('compacted'), 'success');
-                setBusy(false);
+            </span>
+          </label>
+          <Switch
+            checked={prefs.autoSave}
+            onChange={(b) => setPrefs({ autoSave: b })}
+            label={t('autoSave')}
+          />
+          <Switch
+            checked={s.searchValues}
+            onChange={(b) => set({ searchValues: b })}
+            label={t('searchValues')}
+          />
+          <p className="hidden py-3 text-xs text-muted md:block">{t('shortcuts')}</p>
+        </Group>
+
+        <Group title={t('groupSecurity')}>
+          {platform.biometric && bio !== null && (
+            <Switch
+              checked={bio}
+              label={t('enableBiometric')}
+              hint={t('biometricHelp')}
+              onChange={async (on) => {
+                try {
+                  if (on) {
+                    const k = v.exportVaultKey();
+                    await platform.biometric!.store(v.vaultId, k);
+                    k.fill(0);
+                  } else await platform.biometric!.remove(v.vaultId);
+                  setBio(on);
+                } catch (e) {
+                  fail(e);
+                }
               }}
-            >
-              {t('compact')}
-            </Button>
-          </div>
-          <ImportOther />
+            />
+          )}
+          {num('autoLockMinutes', t('autoLock'), 0, 240)}
+          {num('clipboardSeconds', t('clipboardSeconds'), 5, 600)}
+          {platform.kind !== 'android' && (
+            <Switch
+              checked={s.lockOnBlur}
+              onChange={(b) => set({ lockOnBlur: b })}
+              label={t('lockOnBlur')}
+            />
+          )}
+          <NavRow icon="key" label={t('changePassword')} onClick={() => setSheet('password')} />
+          <NavRow
+            icon="shield"
+            label={t('upgradeKdf')}
+            hint={t('upgradeKdfHint')}
+            onClick={() => setSheet('kdf')}
+          />
+          <NavRow icon="restore" label={t('regenRecovery')} onClick={() => setSheet('recovery')} />
+        </Group>
+
+        <Group title={t('groupData')}>
+          <NavRow
+            icon="upload"
+            label={t('backupNow')}
+            hint={
+              days === null
+                ? t('neverBackedUp')
+                : days === 0
+                  ? t('lastBackupToday')
+                  : t('lastBackup', { n: days })
+            }
+            onClick={async () => {
+              try {
+                if (await backupVault(platform, v)) {
+                  await mutate(() => {});
+                  await save();
+                  toast(t('backupDone'), 'success');
+                }
+              } catch (e) {
+                fail(e);
+              }
+            }}
+          />
+          <NavRow icon="shield" label={t('verifyBackup')} onClick={() => setSheet('verify')} />
+          <NavRow icon="download" label={t('exportTitle')} onClick={() => setSheet('export')} />
+          <NavRow icon="upload" label={t('importTitle')} onClick={() => setSheet('import')} />
+          <NavRow
+            icon="upload"
+            label={t('importOther')}
+            hint={t('importOtherHelp')}
+            onClick={() => void importOther()}
+          />
+          <NavRow icon="key" label={t('generator')} onClick={() => setSheet('generator')} />
+          {num('maxVersions', t('maxVersions'), 1, 500)}
+          {num('trashDays', t('trashDays'), 1, 3650)}
+          <NavRow
+            icon="tools"
+            label={t('compact')}
+            hint={t('compactHelp', { size: fmtSize(v.stats().orphanBytes) })}
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              if (await save({ compact: true })) toast(t('compacted'), 'success');
+              setBusy(false);
+            }}
+          />
           {platform.browserStore && <BrowserStoreToggle />}
+        </Group>
+        <p className="pb-2 text-center text-xs text-muted">
+          {branding.appName} · {v.index.name}
+        </p>
+      </div>
+      {sheet === 'password' && <ChangePasswordSheet onClose={close} />}
+      {sheet === 'kdf' && <KdfSheet onClose={close} />}
+      {sheet === 'recovery' && <RecoverySheet onClose={close} />}
+      {sheet === 'export' && <ExportDialog onClose={close} />}
+      {sheet === 'import' && <ImportDialog onClose={close} />}
+      {sheet === 'verify' && <VerifyDialog onClose={close} />}
+      {sheet === 'generator' && <GeneratorDialog onClose={close} />}
+    </Modal>
+  );
+
+  async function importOther() {
+    try {
+      const f = await platform.pickFile(['json', 'csv']);
+      if (!f) return;
+      const bytes = await f.source.read(0, f.source.size);
+      const text = new TextDecoder().decode(bytes);
+      bytes.fill(0);
+      const entries = f.name.toLowerCase().endsWith('.json')
+        ? importBitwarden(text)
+        : importCsv(text);
+      await mutate((x) => {
+        for (const e of entries) {
+          let parent: Id | null = null;
+          for (const name of e.folder) {
+            const hit = Object.values(x.index.folders).find(
+              (y) => y.parentId === parent && y.name === name && !y.deletedAt,
+            );
+            parent = (hit ?? x.createFolder(name, parent)).id;
+          }
+          x.addItem({ title: e.title, folderId: parent, favorite: e.favorite, data: e.data });
+        }
+      });
+      toast(t('importedN', { n: entries.length }), 'success');
+    } catch (e) {
+      fail(e);
+    }
+  }
+}
+
+/** The current password, asked again before any change to how the vault is unlocked. */
+function useCurrentPassword() {
+  const { session, toast } = useApp();
+  const [pw, setPw] = useState('');
+  const field = (
+    <Field label={t('currentPassword')}>
+      {(id) => <SecretInput id={id} value={pw} onChange={setPw} />}
+    </Field>
+  );
+  const check = async () => {
+    if (await session!.vault.checkCredentials({ password: pw })) return true;
+    toast(t('err_WRONG_PASSWORD'), 'error');
+    return false;
+  };
+  return { pw, field, check, clear: () => setPw('') };
+}
+
+function ChangePasswordSheet({ onClose }: { onClose: () => void }) {
+  const { session, mutate, save, toast, fail } = useApp();
+  const cur = useCurrentPassword();
+  const [busy, setBusy] = useState(false);
+  const v = session!.vault;
+  return (
+    <Modal title={t('changePassword')} onClose={onClose}>
+      <div className="flex flex-col gap-4">
+        {v.keyfileRequired && (
+          <p role="note" className="text-sm text-warn">
+            {t('keyfileDropped')}
+          </p>
+        )}
+        {cur.field}
+        <NewPasswordForm
+          submitLabel={t('changePassword')}
+          busy={busy}
+          onSubmit={async (pw, weak) => {
+            setBusy(true);
+            try {
+              if (!(await cur.check())) return;
+              await mutate((x) => x.changePassword(pw, { allowWeak: weak, keyfile: null }));
+              await save();
+              toast(t('passwordChanged'), 'success');
+              cur.clear();
+              onClose();
+            } catch (e) {
+              fail(e);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+      </div>
+    </Modal>
+  );
+}
+
+function KdfSheet({ onClose }: { onClose: () => void }) {
+  const { mutate, save, toast, fail } = useApp();
+  const cur = useCurrentPassword();
+  const [kdf, setKdf] = useState<KdfPreset>('strong');
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal title={t('upgradeKdf')} onClose={onClose}>
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-muted">{t('upgradeKdfHint')}</p>
+        {cur.field}
+        <Field label={t('kdfLevel')}>
+          {(id) => (
+            <select
+              id={id}
+              className={inputCls}
+              value={kdf}
+              onChange={(e) => setKdf(e.target.value as KdfPreset)}
+            >
+              {(Object.keys(KDF_PRESETS) as KdfPreset[]).map((k) => (
+                <option key={k} value={k}>
+                  {t(`kdf_${k}`)}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Button
+          variant="primary"
+          className={cx(busy && 'shimmer')}
+          disabled={!cur.pw || busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await mutate((x) => x.upgradeKdf(cur.pw, KDF_PRESETS[kdf]));
+              await save();
+              toast(t('upgradeKdfDone'), 'success');
+              cur.clear();
+              onClose();
+            } catch (e) {
+              fail(e);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? t('unlocking') : t('upgradeKdf')}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+function RecoverySheet({ onClose }: { onClose: () => void }) {
+  const { session, mutate, save, confirm } = useApp();
+  const cur = useCurrentPassword();
+  const [rk, setRk] = useState<string | null>(null);
+  const v = session!.vault;
+  return (
+    <Modal title={t('regenRecovery')} onClose={onClose}>
+      {rk ? (
+        <div className="flex flex-col gap-3">
+          <RecoveryKeyView rk={rk} vaultName={v.index.name} />
+          <Button variant="primary" onClick={onClose}>
+            {t('done')}
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-muted">{t('regenRecoveryWarn')}</p>
+          {cur.field}
+          <Button
+            variant="primary"
+            disabled={!cur.pw}
+            onClick={async () => {
+              if (!(await cur.check())) return;
+              if (
+                !(await confirm({
+                  title: t('regenRecovery'),
+                  body: t('regenRecoveryWarn'),
+                  danger: true,
+                }))
+              )
+                return;
+              cur.clear();
+              setRk(await mutate((x) => x.regenerateRecoveryKey()));
+              await save();
+            }}
+          >
+            {t('regenRecovery')}
+          </Button>
         </div>
       )}
     </Modal>
@@ -748,57 +957,15 @@ function BrowserStoreToggle() {
   const [on, setOn] = useState<boolean | null>(null);
   if (on === null) void platform.browserStore!.enabled().then(setOn);
   return (
-    <Checkbox
+    <Switch
       checked={!!on}
       onChange={async (b) => {
         await platform.browserStore!.setEnabled(b);
         setOn(b);
       }}
-    >
-      {t('persistBrowser')}
-      <div className="text-xs font-semibold text-danger">{t('persistBrowserWarn')}</div>
-    </Checkbox>
-  );
-}
-
-function ImportOther() {
-  const { platform, mutate, toast, fail } = useApp();
-  return (
-    <div>
-      <h3 className="font-medium">{t('importOther')}</h3>
-      <p className="mb-2 text-xs text-slate-500">{t('importOtherHelp')}</p>
-      <Button
-        onClick={async () => {
-          try {
-            const f = await platform.pickFile(['json', 'csv']);
-            if (!f) return;
-            const bytes = await f.source.read(0, f.source.size);
-            const text = new TextDecoder().decode(bytes);
-            bytes.fill(0);
-            const entries = f.name.toLowerCase().endsWith('.json')
-              ? importBitwarden(text)
-              : importCsv(text);
-            await mutate((v) => {
-              for (const e of entries) {
-                let parent: Id | null = null;
-                for (const name of e.folder) {
-                  const hit = Object.values(v.index.folders).find(
-                    (x) => x.parentId === parent && x.name === name && !x.deletedAt,
-                  );
-                  parent = (hit ?? v.createFolder(name, parent)).id;
-                }
-                v.addItem({ title: e.title, folderId: parent, favorite: e.favorite, data: e.data });
-              }
-            });
-            toast(t('importedN', { n: entries.length }), 'success');
-          } catch (e) {
-            fail(e);
-          }
-        }}
-      >
-        <Icon name="upload" /> {t('importOther')}
-      </Button>
-    </div>
+      label={t('persistBrowser')}
+      hint={<span className="font-semibold text-danger">{t('persistBrowserWarn')}</span>}
+    />
   );
 }
 
@@ -974,7 +1141,6 @@ export function GeneratorDialog({
   onClose: () => void;
   onUse?: (pw: string) => void;
 }) {
-  const { copySecret } = useApp();
   const [o, setO] = useState<GeneratorOptions>(DEFAULT_GENERATOR);
   const [pw, setPw] = useState(() => generatePassword(DEFAULT_GENERATOR));
   const upd = (p: Partial<GeneratorOptions>) => {
@@ -988,7 +1154,7 @@ export function GeneratorDialog({
       <div className="flex flex-col gap-3">
         <output
           data-testid="generated"
-          className="mono rounded-lg bg-slate-100 p-3 break-all dark:bg-slate-800"
+          className="mono rounded-2xl bg-raised p-4 text-lg break-all"
         >
           {pw}
         </output>
@@ -997,6 +1163,7 @@ export function GeneratorDialog({
             <input
               id={id}
               type="range"
+              className="h-8 w-full accent-[var(--brand)]"
               min={8}
               max={128}
               value={o.length}
@@ -1011,9 +1178,11 @@ export function GeneratorDialog({
             </Checkbox>
           ))}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button onClick={() => setPw(generatePassword(o))}>{t('generate')}</Button>
-          <Button onClick={() => copySecret(pw)}>{t('copy')}</Button>
+          <CopyButton value={pw} label={t('copy')}>
+            {t('copy')}
+          </CopyButton>
           {onUse && (
             <Button variant="primary" onClick={() => onUse(pw)}>
               {t('use')}

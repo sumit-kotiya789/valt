@@ -230,6 +230,19 @@ export const tauriPlatform: Platform = {
       },
   wipeTemps: () => call('ext_wipe'),
   biometric: isAndroid ? biometric : undefined,
+  systemUi: isAndroid ? (light) => call<boolean>('system_ui', { light }) : undefined,
+  clipboard: isAndroid
+    ? {
+        copy: (text, clearAfterMs) =>
+          call('clip_copy', {
+            text,
+            clearAfterMs,
+            note: t('copied', { s: Math.round(clearAfterMs / 1000) }),
+            channel: t('clipboardChannel'),
+          }),
+        clear: () => call('clip_clear'),
+      }
+    : undefined,
   onBackground(cb) {
     if (isAndroid) return () => {}; // visibilitychange covers Android
     const w = getCurrentWindow();

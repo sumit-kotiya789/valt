@@ -9,19 +9,39 @@
 package app.vaultshell
 
 import android.app.Activity
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PersistableBundle
+import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import androidx.activity.result.ActivityResult
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricPrompt
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -32,6 +52,7 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.util.Arrays
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -58,6 +79,128 @@ class BioArgs {
   var data: String? = null
   var title: String = "Unlock"
   var cancel: String = "Use password"
+}
+
+@InvokeArg
+class SystemUiArgs {
+  var light: Boolean = false
+}
+
+@InvokeArg
+class ClipArgs {
+  var text: String = ""
+  var clearAfterMs: Long = 30_000
+  /** Notification text and channel name, in the UI language. */
+  var note: String = ""
+  var channel: String = "Clipboard"
+}
+
+/** Marks clips this app put on the clipboard. */
+private const val OURS = "app.vaultshell.secret"
+
+private fun clearIntent(ctx: Context): PendingIntent =
+  PendingIntent.getBroadcast(
+    ctx,
+    0,
+    Intent(ctx, ClipClearReceiver::class.java),
+    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+  )
+
+/** SHA-256 of the secret last copied (never the secret): recognises it after a paste re-set the
+ *  clip without our marker, as some keyboards/devices do. */
+@Volatile private var lastCopied: ByteArray? = null
+
+private fun sha256(s: CharSequence): ByteArray =
+  MessageDigest.getInstance("SHA-256").digest(s.toString().toByteArray(Charsets.UTF_8))
+
+/**
+ * Clears the clipboard if it still holds the secret we copied: our marker, or the same text.
+ * When Android hides the clipboard from us (in the background) it cannot be checked, so it is
+ * cleared to be safe. Something else the user copied since is left alone.
+ */
+private fun clearClip(ctx: Context) {
+  val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return
+  val clip = runCatching { cm.primaryClip }.getOrNull()
+  val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
+  val marked = clip?.description?.extras?.getBoolean(OURS) == true
+  val same = text != null && lastCopied?.let { MessageDigest.isEqual(sha256(text), it) } == true
+  val clear = clip == null || marked || same
+  Log.d("VaultClip", "clear: readable=${clip != null} marked=$marked same=$same -> $clear")
+  if (!clear) return
+  if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip()
+  else cm.setPrimaryClip(ClipData.newPlainText("", ""))
+  lastCopied = null
+}
+
+/** Fallback: fired by AlarmManager. Some devices drop a frozen app's alarms, hence the service. */
+class ClipClearReceiver : BroadcastReceiver() {
+  override fun onReceive(ctx: Context, intent: Intent) = clearClip(ctx)
+}
+
+/**
+ * Keeps the app from being frozen while a copied secret is on the clipboard, then clears it.
+ * Android freezes a backgrounded app within seconds (JS timers stop), and some devices also drop
+ * a frozen app's alarms. A short foreground service runs at most ~3 minutes: a longer setting
+ * clears early, never late.
+ */
+class ClipClearService : Service() {
+  private val handler = Handler(Looper.getMainLooper())
+  private val done = Runnable { finish() }
+
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    val ms = intent?.getLongExtra(EXTRA_MS, 30_000L) ?: 30_000L
+    if (Build.VERSION.SDK_INT >= 26)
+      getSystemService(NotificationManager::class.java)
+        .createNotificationChannel(
+          NotificationChannel(
+            CHANNEL,
+            intent?.getStringExtra(EXTRA_CHANNEL) ?: "Clipboard",
+            NotificationManager.IMPORTANCE_LOW,
+          )
+        )
+    val note =
+      NotificationCompat.Builder(this, CHANNEL)
+        .setSmallIcon(applicationInfo.icon)
+        .setContentTitle(intent?.getStringExtra(EXTRA_NOTE) ?: "")
+        .setOngoing(true)
+        .setSilent(true)
+        .setTimeoutAfter(ms)
+        .build()
+    ServiceCompat.startForeground(
+      this,
+      NOTE_ID,
+      note,
+      if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE else 0,
+    )
+    handler.removeCallbacks(done)
+    handler.postDelayed(done, ms)
+    return START_NOT_STICKY
+  }
+
+  override fun onTimeout(startId: Int) = finish()
+
+  override fun onTimeout(startId: Int, fgsType: Int) = finish()
+
+  override fun onDestroy() {
+    handler.removeCallbacks(done)
+    super.onDestroy()
+  }
+
+  private fun finish() {
+    handler.removeCallbacks(done)
+    clearClip(this)
+    stopSelf()
+  }
+
+  companion object {
+    const val EXTRA_MS = "ms"
+    const val EXTRA_NOTE = "note"
+    const val EXTRA_CHANNEL = "channel"
+    private const val CHANNEL = "clipboard"
+    private const val NOTE_ID = 7
+  }
 }
 
 private const val RW = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -118,7 +261,12 @@ class VaultPlugin(private val activity: Activity) : Plugin(activity) {
       null
     } ?: "vault"
 
-  /** Opens the document and gives up ownership of the descriptor to Rust. */
+  /**
+   * Opens the document and gives Rust its own duplicate of the descriptor. The resolver's
+   * descriptor is closed right away: detaching it instead would leak its stable reference to
+   * the provider, and Android kills an app holding one when the provider's process dies (seen
+   * with the Downloads provider while the system file picker was open: the vault was lost).
+   */
   @Command
   fun openFd(invoke: Invoke) {
     val a = invoke.parseArgs(UriArgs::class.java)
@@ -127,9 +275,12 @@ class VaultPlugin(private val activity: Activity) : Plugin(activity) {
       return
     }
     try {
-      val pfd = resolver.openFileDescriptor(Uri.parse(a.uri), a.mode) ?: throw Exception()
+      val fd =
+        (resolver.openFileDescriptor(Uri.parse(a.uri), a.mode) ?: throw Exception()).use {
+          it.dup().detachFd()
+        }
       val o = JSObject()
-      o.put("fd", pfd.detachFd())
+      o.put("fd", fd)
       invoke.resolve(o)
     } catch (e: Exception) {
       invoke.reject("io: cannot open document")
@@ -160,6 +311,74 @@ class VaultPlugin(private val activity: Activity) : Plugin(activity) {
       // not persisted: nothing to release
     }
     invoke.resolve()
+  }
+
+  // ---------------------------------------------------------------- system UI
+  /**
+   * Bar icons follow the in-app theme (it can differ from the OS one). Also reports whether
+   * the OS "Remove animations" setting is off, which the web view does not always expose.
+   */
+  @Command
+  fun systemUi(invoke: Invoke) {
+    val a = invoke.parseArgs(SystemUiArgs::class.java)
+    activity.runOnUiThread {
+      WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+        isAppearanceLightStatusBars = a.light
+        isAppearanceLightNavigationBars = a.light
+      }
+      val scale = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+      invoke.resolve(JSObject().apply { put("value", scale != 0f) })
+    }
+  }
+
+  // ---------------------------------------------------------------- clipboard
+  /**
+   * Copies a secret. Android 13+ keeps it out of the clipboard preview. ClipClearService clears
+   * it after clearAfterMs (a JS timer cannot: Android freezes a backgrounded app); an alarm is
+   * the fallback if the service cannot start.
+   */
+  @Command
+  fun clipCopy(invoke: Invoke) {
+    val a = invoke.parseArgs(ClipArgs::class.java)
+    activity.runOnUiThread {
+      val clip = ClipData.newPlainText("", a.text)
+      clip.description.extras =
+        PersistableBundle().apply {
+          putBoolean("android.content.extra.IS_SENSITIVE", true)
+          putBoolean(OURS, true)
+        }
+      activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+      lastCopied = sha256(a.text)
+      try {
+        ContextCompat.startForegroundService(
+          activity,
+          Intent(activity, ClipClearService::class.java)
+            .putExtra(ClipClearService.EXTRA_MS, a.clearAfterMs)
+            .putExtra(ClipClearService.EXTRA_NOTE, a.note)
+            .putExtra(ClipClearService.EXTRA_CHANNEL, a.channel),
+        )
+      } catch (_: Exception) {
+        // not allowed right now (e.g. background start): the alarm below still runs
+      }
+      activity
+        .getSystemService(AlarmManager::class.java)
+        .set(
+          AlarmManager.ELAPSED_REALTIME,
+          SystemClock.elapsedRealtime() + a.clearAfterMs,
+          clearIntent(activity),
+        )
+      invoke.resolve()
+    }
+  }
+
+  @Command
+  fun clipClear(invoke: Invoke) {
+    activity.runOnUiThread {
+      activity.getSystemService(AlarmManager::class.java).cancel(clearIntent(activity))
+      activity.stopService(Intent(activity, ClipClearService::class.java))
+      clearClip(activity)
+      invoke.resolve()
+    }
   }
 
   // ---------------------------------------------------------------- biometric unlock

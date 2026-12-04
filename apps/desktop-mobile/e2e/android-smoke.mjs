@@ -135,10 +135,13 @@ await hideKeyboard(page);
 await d.getByRole('button', { name: 'Save', exact: true }).click();
 await page.getByTestId('env-table').waitFor();
 await sleep(4000); // autosave
+// phones show the item full screen; Android Back returns to the list (and must not leave the app)
+adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
 await page.getByTestId('lock').click();
+ok(true, 'Back closes the item instead of leaving the app');
 await page.getByLabel('Master password').fill(PW);
 await hideKeyboard(page);
-await page.getByRole('button', { name: 'Unlock' }).click();
+await page.getByRole('button', { name: 'Unlock', exact: true }).click();
 await page.getByTestId('env-table').or(page.getByTestId('item-list')).waitFor();
 ok(true, 'lock/unlock with saved changes');
 
@@ -154,7 +157,7 @@ await page
   .click({ timeout: 60_000 });
 await page.getByLabel('Master password').fill(PW);
 await hideKeyboard(page);
-await page.getByRole('button', { name: 'Unlock' }).click();
+await page.getByRole('button', { name: 'Unlock', exact: true }).click();
 await page.getByText('mobile').filter({ visible: true }).first().waitFor({ timeout: 60_000 });
 ok(true, 'recent vault reopens after restart (persisted grant)');
 await browser.close().catch(() => {});

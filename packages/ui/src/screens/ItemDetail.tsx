@@ -1,5 +1,5 @@
 /** Detail/editor for one item, plus version history and diff. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   collect,
   diffLines,
@@ -12,6 +12,7 @@ import {
   type Id,
   type Item,
   type ItemData,
+  type ItemKind,
   type Version,
 } from '@vault/core';
 import { t } from '../i18n.ts';
@@ -29,10 +30,59 @@ import {
   fmtDate,
   fmtDay,
   fmtSize,
+  haptic,
   inputCls,
 } from '../ui.tsx';
 import { GeneratorDialog } from './Dialogs.tsx';
 import { Markdown, Preview } from './Preview.tsx';
+
+export const KIND_ICON: Record<ItemKind, string> = {
+  file: 'file',
+  credential: 'key',
+  note: 'note',
+  env: 'env',
+};
+/** Each item type has its own tint, used for its icon tile everywhere. */
+export const KIND_TILE: Record<ItemKind, string> = {
+  credential: 'bg-brand/15 text-brand-fg',
+  env: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+  note: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+  file: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
+};
+
+/** Copy with clipboard auto-clear; the icon turns into a check for a moment. */
+export function CopyButton({
+  value,
+  label,
+  children,
+}: {
+  value: string;
+  label: string;
+  children?: ReactNode;
+}) {
+  const { copySecret, fail } = useApp();
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const tm = setTimeout(() => setDone(false), 1500);
+    return () => clearTimeout(tm);
+  }, [done]);
+  return (
+    <Button
+      variant={children ? 'secondary' : 'ghost'}
+      aria-label={children ? undefined : `${t('copy')} ${label}`}
+      className={children ? undefined : 'min-w-12 md:min-w-9'}
+      onClick={() => copySecret(value).then(() => setDone(true), fail)}
+    >
+      {done ? (
+        <Icon key="done" name="check" className="animate-pop text-ok" />
+      ) : (
+        <Icon key="copy" name="copy" />
+      )}
+      {children}
+    </Button>
+  );
+}
 
 /** Masked value: reveal for 10 s, copy with clipboard auto-clear. */
 export function Secret({
@@ -44,7 +94,6 @@ export function Secret({
   label: string;
   mono?: boolean;
 }) {
-  const { copySecret } = useApp();
   const [shown, setShown] = useState(false);
   useEffect(() => {
     if (!shown) return;
@@ -61,34 +110,37 @@ export function Secret({
       </span>
       <Button
         variant="ghost"
+        className="min-w-12 md:min-w-9"
         aria-label={`${shown ? t('hide') : t('reveal')} ${label}`}
         onClick={() => setShown(!shown)}
       >
         <Icon name={shown ? 'eyeOff' : 'eye'} />
       </Button>
-      <Button
-        variant="ghost"
-        aria-label={`${t('copy')} ${label}`}
-        onClick={() => copySecret(value)}
-      >
-        <Icon name="copy" />
-      </Button>
+      <CopyButton value={value} label={label} />
     </div>
   );
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+/** A grouped card of fields (label above value), Android settings style. */
+function Card({ children }: { children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[7rem_1fr] items-center gap-2 border-b border-slate-100 py-2 text-sm dark:border-slate-800">
-      <div className="text-slate-500">{label}</div>
-      <div className="min-w-0">{children}</div>
+    <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+      {children}
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-16 flex-col justify-center px-4 py-2 md:min-h-12">
+      <div className="text-xs font-medium text-muted">{label}</div>
+      <div className="min-w-0 text-base md:text-sm">{children}</div>
     </div>
   );
 }
 
 function Totp({ secret }: { secret: string }) {
   const [code, setCode] = useState<{ code: string; remaining: number } | null>(null);
-  const { copySecret } = useApp();
   useEffect(() => {
     let live = true;
     const tick = async () => {
@@ -112,82 +164,73 @@ function Totp({ secret }: { secret: string }) {
       <span className="mono text-lg tracking-widest" data-testid="totp-code">
         {code.code.slice(0, 3)} {code.code.slice(3)}
       </span>
-      <span className="text-xs text-slate-500">{code.remaining}s</span>
-      <Button
-        variant="ghost"
-        aria-label={`${t('copy')} ${t('totpCode')}`}
-        onClick={() => copySecret(code.code)}
-      >
-        <Icon name="copy" />
-      </Button>
+      <span className="text-xs text-muted tabular-nums">{code.remaining}s</span>
+      <span className="flex-1" />
+      <CopyButton value={code.code} label={t('totpCode')} />
     </div>
   );
 }
 
 function CredentialView({ d }: { d: CredentialData }) {
-  const { copySecret } = useApp();
   return (
-    <div>
-      <Row label={t('username')}>
-        <div className="flex items-center gap-1">
-          <span className="truncate">{d.username}</span>
-          {d.username && (
-            <Button
-              variant="ghost"
-              aria-label={`${t('copy')} ${t('username')}`}
-              onClick={() => copySecret(d.username)}
-            >
-              <Icon name="copy" />
-            </Button>
-          )}
-        </div>
-      </Row>
-      <Row label={t('password')}>
-        <Secret value={d.password} label={t('password')} />
-      </Row>
-      {d.url && (
-        <Row label={t('url')}>
-          <span className="truncate">{d.url}</span>
+    <div className="flex flex-col gap-4">
+      <Card>
+        <Row label={t('username')}>
+          <div className="flex items-center gap-1">
+            <span className="min-w-0 flex-1 truncate">{d.username}</span>
+            {d.username && <CopyButton value={d.username} label={t('username')} />}
+          </div>
         </Row>
-      )}
-      {d.totp && (
-        <Row label={t('totpCode')}>
-          <Totp secret={d.totp} />
+        <Row label={t('password')}>
+          <Secret value={d.password} label={t('password')} />
         </Row>
-      )}
-      {d.fields.map((f, i) => (
-        <Row key={i} label={f.name}>
-          {f.hidden ? (
-            <Secret value={f.value} label={f.name} />
-          ) : (
-            <span className="break-all">{f.value}</span>
-          )}
-        </Row>
-      ))}
+        {d.url && (
+          <Row label={t('url')}>
+            <span className="truncate">{d.url}</span>
+          </Row>
+        )}
+        {d.totp && (
+          <Row label={t('totpCode')}>
+            <Totp secret={d.totp} />
+          </Row>
+        )}
+        {d.fields.map((f, i) => (
+          <Row key={i} label={f.name}>
+            {f.hidden ? (
+              <Secret value={f.value} label={f.name} />
+            ) : (
+              <span className="break-all">{f.value}</span>
+            )}
+          </Row>
+        ))}
+      </Card>
       {d.notes && (
-        <div className="py-3 text-sm whitespace-pre-wrap">
-          <div className="mb-1 text-slate-500">{t('notes')}</div>
-          {d.notes}
-        </div>
+        <Card>
+          <Row label={t('notes')}>
+            <div className="py-1 whitespace-pre-wrap">{d.notes}</div>
+          </Row>
+        </Card>
       )}
     </div>
   );
 }
 
 function EnvView({ item, d }: { item: Item; d: EnvData }) {
-  const { copySecret, platform, confirm, fail } = useApp();
+  const { platform, confirm, fail } = useApp();
   return (
-    <div>
-      <div className="mb-2 flex flex-wrap gap-2">
-        <span className="rounded bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="rounded-full bg-raised px-3 py-1 text-xs font-medium">
           {t('project')}: {d.project}
         </span>
-        <span className="rounded bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">
+        <span className="rounded-full bg-raised px-3 py-1 text-xs font-medium">
           {t('environment')}: {d.environment}
         </span>
-        <Button className="ml-auto" onClick={() => copySecret(serializeEnv(d.vars))}>
-          <Icon name="copy" /> {t('copyAsEnv')}
-        </Button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <CopyButton value={serializeEnv(d.vars)} label={t('copyAsEnv')}>
+          {t('copyAsEnv')}
+        </CopyButton>
         <Button
           onClick={async () => {
             if (
@@ -209,26 +252,28 @@ function EnvView({ item, d }: { item: Item; d: EnvData }) {
           <Icon name="download" /> {t('downloadEnv')}
         </Button>
       </div>
-      <table className="w-full text-sm" data-testid="env-table">
-        <thead>
-          <tr className="text-left text-xs text-slate-500">
-            <th className="py-1 font-normal">{t('key')}</th>
-            <th className="py-1 font-normal">{t('value')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {d.vars.map((v, i) => (
-            <tr key={i} className="border-t border-slate-100 dark:border-slate-800">
-              <td className="mono py-1 pr-2 align-top break-all" title={v.comment}>
-                {v.key}
-              </td>
-              <td className="py-1">
-                <Secret value={v.value} label={v.key} />
-              </td>
+      <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+        <table className="w-full text-sm" data-testid="env-table">
+          <thead>
+            <tr className="text-left text-xs text-muted">
+              <th className="px-4 py-2 font-medium">{t('key')}</th>
+              <th className="py-2 pr-2 font-medium">{t('value')}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {d.vars.map((v, i) => (
+              <tr key={i} className="border-t border-line">
+                <td className="mono px-4 py-1 align-middle break-all" title={v.comment}>
+                  {v.key}
+                </td>
+                <td className="py-1 pr-2">
+                  <Secret value={v.value} label={v.key} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -276,16 +321,16 @@ function HistoryPanel({ item, onClose }: { item: Item; onClose: () => void }) {
   };
   return (
     <Modal title={t('history')} onClose={onClose} wide>
-      {!item.history.length && <p className="text-sm text-slate-500">{t('noHistory')}</p>}
+      {!item.history.length && <p className="text-sm text-muted">{t('noHistory')}</p>}
       <ul className="flex flex-col gap-1">
         {item.history.map((v) => (
           <li
             key={v.at}
-            className="flex flex-wrap items-center gap-2 border-b border-slate-100 py-1 text-sm dark:border-slate-800"
+            className="flex flex-wrap items-center gap-2 border-b border-line py-2 text-sm"
           >
             <span>{fmtDate(v.at)}</span>
-            <span className="text-slate-500">{v.title}</span>
-            {v.note && <span className="text-xs text-slate-400">({v.note})</span>}
+            <span className="text-muted">{v.title}</span>
+            {v.note && <span className="text-xs text-muted">({v.note})</span>}
             <span className="ml-auto flex gap-1">
               <Button onClick={() => void compare(v)}>{t('diff')}</Button>
               <Button
@@ -303,7 +348,7 @@ function HistoryPanel({ item, onClose }: { item: Item; onClose: () => void }) {
       </ul>
       {diff && (
         <pre
-          className="mono mt-3 max-h-96 overflow-auto rounded bg-slate-50 p-2 text-xs dark:bg-slate-900"
+          className="mono mt-3 max-h-96 overflow-auto rounded bg-raised p-2 text-xs"
           data-testid="diff"
         >
           {diff.lines.map((l, i) => (
@@ -385,8 +430,9 @@ function Editor({ item, onDone }: { item: Item; onDone: () => void }) {
           <div className="flex flex-col gap-2">
             <div className="text-sm font-medium">{t('customFields')}</div>
             {data.fields.map((f, i) => (
-              <div key={i} className="flex items-center gap-2">
+              <div key={i} className="flex flex-wrap items-center gap-2 md:flex-nowrap">
                 <Input
+                  className="min-w-32 flex-1"
                   aria-label={t('fieldName')}
                   value={f.name}
                   onChange={(e) =>
@@ -398,6 +444,7 @@ function Editor({ item, onDone }: { item: Item; onDone: () => void }) {
                   }
                 />
                 <Input
+                  className="min-w-32 flex-1"
                   aria-label={t('fieldValue')}
                   type={f.hidden ? 'password' : 'text'}
                   autoComplete="off"
@@ -529,10 +576,12 @@ function Editor({ item, onDone }: { item: Item; onDone: () => void }) {
         </div>
       )}
       <div className="flex gap-2">
-        <Button type="submit" variant="primary">
+        <Button type="submit" variant="primary" className="max-md:flex-1">
           {t('save')}
         </Button>
-        <Button onClick={onDone}>{t('cancel')}</Button>
+        <Button onClick={onDone} className="max-md:flex-1">
+          {t('cancel')}
+        </Button>
       </div>
       {gen && data.kind === 'credential' && (
         <GeneratorDialog
@@ -554,7 +603,7 @@ function MetaEditor({ item }: { item: Item }) {
       .join(' / ');
   const [tags, setTags] = useState(item.tags.join(', '));
   return (
-    <div className="grid gap-3 border-t border-slate-200 pt-3 sm:grid-cols-3 dark:border-slate-800">
+    <div className="grid gap-3 rounded-2xl border border-line bg-surface p-4 sm:grid-cols-3">
       <Field label={t('tagsLabel')}>
         {(id) => (
           <Input
@@ -635,34 +684,60 @@ export function ItemDetail({
   const d = item.data;
   const trashed = item.deletedAt !== undefined;
 
+  const iconBtn = 'min-w-12 md:min-w-9';
   return (
-    <article className="flex flex-col gap-4 p-4" aria-label={item.title}>
-      <header className="flex flex-wrap items-center gap-2">
-        <Button variant="ghost" className="lg:hidden" aria-label={t('back')} onClick={onBack}>
-          <Icon name="back" />
-        </Button>
-        <h2 className="min-w-0 flex-1 truncate text-xl font-semibold" data-testid="item-title">
-          {item.title}
-        </h2>
+    <article className="flex flex-col gap-5 px-4 pb-8 md:pt-4" aria-label={item.title}>
+      <header className="-mx-2 flex items-center gap-1 pt-1 md:mx-0 md:pt-0">
         <Button
           variant="ghost"
+          className={cx(iconBtn, 'lg:hidden')}
+          aria-label={t('back')}
+          onClick={onBack}
+        >
+          <Icon name="back" className="size-5" />
+        </Button>
+        <span className="flex-1" />
+        <Button
+          variant="ghost"
+          className={iconBtn}
           aria-pressed={item.favorite}
           aria-label={t('favorite')}
-          onClick={() => mutate((v) => v.updateItem(id, { favorite: !item.favorite }))}
+          onClick={() => {
+            haptic('light');
+            void mutate((v) => v.updateItem(id, { favorite: !item.favorite }));
+          }}
         >
-          <Icon name="star" className={item.favorite ? 'fill-current text-warn' : ''} />
+          <Icon
+            key={String(item.favorite)}
+            name="star"
+            className={cx(
+              'size-5 md:size-4',
+              item.favorite && 'animate-pop fill-current text-warn',
+            )}
+          />
         </Button>
         {!trashed && (
           <>
-            <Button onClick={() => setEdit(!edit)}>{t('edit')}</Button>
-            <Button aria-label={t('history')} onClick={() => setHist(true)}>
-              <Icon name="history" /> {item.history.length}
-            </Button>
-            <Button variant="ghost" aria-label={t('exportTitle')} onClick={onExport}>
-              <Icon name="download" />
+            <Button
+              aria-label={t('history')}
+              variant="ghost"
+              className={iconBtn}
+              onClick={() => setHist(true)}
+            >
+              <Icon name="history" className="size-5 md:size-4" />
+              <span className="text-xs text-muted">{item.history.length}</span>
             </Button>
             <Button
               variant="ghost"
+              className={iconBtn}
+              aria-label={t('exportTitle')}
+              onClick={onExport}
+            >
+              <Icon name="download" className="size-5 md:size-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              className={iconBtn}
               aria-label={t('moveToTrash')}
               onClick={async () => {
                 if (
@@ -677,33 +752,56 @@ export function ItemDetail({
                 }
               }}
             >
-              <Icon name="trash" />
-            </Button>
-          </>
-        )}
-        {trashed && (
-          <>
-            <Button onClick={() => mutate((v) => v.restoreItem(id))}>{t('restore')}</Button>
-            <Button
-              variant="danger"
-              onClick={async () => {
-                if (
-                  await confirm({
-                    title: t('deleteForever'),
-                    body: t('confirmPurge', { name: item.title }),
-                    danger: true,
-                  })
-                ) {
-                  await mutate((v) => v.purgeItem(id));
-                  onBack();
-                }
-              }}
-            >
-              {t('deleteForever')}
+              <Icon name="trash" className="size-5 md:size-4" />
             </Button>
           </>
         )}
       </header>
+      <div className="rise flex items-center gap-4">
+        <span
+          aria-hidden
+          className={cx('grid size-14 shrink-0 place-items-center rounded-2xl', KIND_TILE[d.kind])}
+        >
+          <Icon name={KIND_ICON[d.kind]} className="size-7" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-2xl font-bold tracking-tight" data-testid="item-title">
+            {item.title}
+          </h2>
+          <p className="text-sm text-muted">
+            {t(`kind_${d.kind}`)} · {fmtDate(item.updatedAt)}
+          </p>
+        </div>
+      </div>
+      {!trashed && !edit && (
+        <Button variant="secondary" className="self-start" onClick={() => setEdit(true)}>
+          {t('edit')}
+        </Button>
+      )}
+      {trashed && (
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => mutate((v) => v.restoreItem(id))}>
+            <Icon name="restore" /> {t('restore')}
+          </Button>
+          <Button
+            variant="danger"
+            onClick={async () => {
+              if (
+                await confirm({
+                  title: t('deleteForever'),
+                  body: t('confirmPurge', { name: item.title }),
+                  danger: true,
+                })
+              ) {
+                await mutate((v) => v.purgeItem(id));
+                onBack();
+              }
+            }}
+          >
+            {t('deleteForever')}
+          </Button>
+        </div>
+      )}
       {edit ? (
         <Editor item={item} onDone={() => setEdit(false)} />
       ) : (
@@ -715,7 +813,7 @@ export function ItemDetail({
         </>
       )}
       {!trashed && !edit && <MetaEditor key={item.updatedAt} item={item} />}
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-500 sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 px-1 text-xs text-muted sm:grid-cols-4">
         <dt>{t('created')}</dt>
         <dd>{fmtDate(item.createdAt)}</dd>
         <dt>{t('updated')}</dt>

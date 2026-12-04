@@ -66,6 +66,14 @@ export interface Platform {
   onOpenRequest?(cb: (loc: VaultLocation) => void): () => void;
   /** Called when the OS backgrounds/minimises/sleeps the app. Returns unsubscribe. */
   onBackground(cb: () => void): () => void;
+  /** Android: bar icons for the in-app theme. Resolves false when OS animations are off. */
+  systemUi?(light: boolean): Promise<boolean>;
+  /**
+   * Android: copy a secret natively (kept out of the clipboard preview) and clear it after
+   * `clearAfterMs` even while the app is frozen in the background, where JS timers stop.
+   * `clear` wipes it now if the clipboard still holds it.
+   */
+  clipboard?: { copy(text: string, clearAfterMs: number): Promise<void>; clear(): Promise<void> };
   biometric?: {
     available(): Promise<boolean>;
     enabled(vaultId: string): Promise<boolean>;

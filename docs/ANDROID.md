@@ -40,6 +40,18 @@ Both run `sync-branding.mjs` and `android-setup.mjs` first. Output:
 
 Install a debug APK on a device with USB debugging: `adb install -r app-universal-debug.apk`.
 
+### Live reload on a phone (dev mode)
+
+```sh
+pnpm --filter @vault/desktop-mobile android:dev
+```
+
+Starts Vite on `127.0.0.1:1420`, forwards the phone's port 1420 to it over USB (`adb reverse`)
+and installs a debug build that loads the UI from there. UI edits reach the phone in a second or
+two; edits under `src-tauri/` rebuild the app. Needs `adb` on `PATH`. The dev server is never
+exposed on the network (the CLI would otherwise use the PC's LAN address on Windows). Release
+builds embed the UI, ignore `devUrl` and have no `INTERNET` permission.
+
 ### Release signing
 
 1. Create a keystore once, and keep it and its passwords safe. Losing it means users cannot
@@ -70,7 +82,9 @@ Keep a copy elsewhere.
 | Crash-safe save | A SAF document has no siblings. `.tmp`, `.bak` and `.corrupt-N` live in app-private storage, keyed by a hash of the document URI. A save writes and verifies the private `.tmp`, copies the current document to the private `.bak`, then copies the `.tmp` into the document, **reads it back and compares** it, and only then deletes the `.tmp`. If any step fails, the next open finishes the save from the `.tmp` (see FORMAT.md). |
 | Safety copy before "replace" import | Goes through "Save as" (you choose where), since a document cannot get a sibling. |
 | Screenshots | `FLAG_SECURE`: no screenshots, no screen recording, blank recent-apps thumbnail. |
-| Backgrounding | The vault locks as soon as the app goes to the background. |
+| Backgrounding | The vault locks as soon as the app goes to the background. The clipboard is left alone then (you may be pasting a copied password into another app); its timer clears it. |
+| Clipboard | Secrets are copied natively and marked sensitive, so Android 13+ hides them in its clipboard preview. Android freezes a backgrounded app within seconds, which stops JS timers, and some devices (tested: vivo, Android 16) also drop a frozen app's alarms. So while a copied secret is on the clipboard a short foreground service (`ClipClearService`, type `shortService`, with a silent notification) keeps the app unfrozen and clears the clip after "Clear clipboard after" seconds. A short service runs at most about 3 minutes, so a longer setting clears early, never late. An `AlarmManager` alarm is the fallback. In the foreground only a clip Valt put there is cleared; in the background Android hides the clipboard, so it is cleared unconditionally. |
+| Back gesture | Closes the open sheet, menu or item first (each holds a history entry); only with nothing open does it leave the app. |
 | Android backup | `allowBackup=false`, and data-extraction rules exclude every domain from cloud backup and device-to-device transfer. |
 | Network | Release builds remove the `INTERNET` permission (debug keeps it for `tauri android dev`). |
 | Biometric unlock | Optional, per vault, per device. See below. |

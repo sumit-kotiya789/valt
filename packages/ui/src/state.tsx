@@ -5,6 +5,7 @@
  */
 import {
   createContext,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -16,7 +17,7 @@ import {
 import { isVaultError, type Vault } from '@vault/core';
 import { t, type Key } from './i18n.ts';
 import type { Platform, VaultLocation } from './platform.ts';
-import { Button, Input, Modal } from './ui.tsx';
+import { Button, Icon, Input, Modal, cx, haptic, motionMs } from './ui.tsx';
 
 export interface Session {
   vault: Vault;
@@ -28,6 +29,14 @@ interface Toast {
   id: number;
   text: string;
   kind: 'info' | 'error' | 'success';
+  /** Playing its exit animation. */
+  out?: boolean;
+  action?: ToastAction;
+}
+
+export interface ToastAction {
+  label: string;
+  run(): void;
 }
 
 interface ConfirmOpts {
@@ -54,18 +63,27 @@ interface Ctx {
   setPrefs(p: Partial<Prefs>): void;
   open(s: Session): void;
   close(): Promise<void>;
-  lock(): Promise<void>;
+  /** keepClipboard: the app went to the background (the user may be pasting elsewhere);
+   *  the clipboard timer still clears it. */
+  lock(o?: { keepClipboard?: boolean }): Promise<void>;
   unlocked(): void;
   /** Run a change against the vault, re-render, and schedule an autosave. */
   mutate<T>(fn: (v: Vault) => T | Promise<T>): Promise<T>;
   save(o?: { compact?: boolean }): Promise<boolean>;
-  toast(text: string, kind?: Toast['kind']): void;
+  toast(text: string, kind?: Toast['kind'], action?: ToastAction): void;
   fail(e: unknown): void;
   confirm(o: ConfirmOpts): Promise<boolean>;
   copySecret(value: string): Promise<void>;
 }
 
 const C = createContext<Ctx | null>(null);
+
+/** A screen change, animated by <ViewTransition>. Hidden pages (Android backgrounding, where
+ *  auto-lock fires) cannot run a view transition, so they switch at once. */
+function screenChange(fn: () => void) {
+  if (document.visibilityState === 'hidden') fn();
+  else startTransition(fn);
+}
 export const useApp = () => {
   const c = useContext(C);
   if (!c) throw new Error('no provider');
@@ -78,9 +96,9 @@ function loadPrefs(): Prefs {
   try {
     // eslint-disable-next-line no-restricted-globals -- theme/autosave only, never secrets
     const raw = localStorage.getItem(PREFS_KEY);
-    return { theme: 'system', autoSave: true, ...JSON.parse(raw ?? '{}') };
+    return { theme: 'dark', autoSave: true, ...JSON.parse(raw ?? '{}') };
   } catch {
-    return { theme: 'system', autoSave: true };
+    return { theme: 'dark', autoSave: true };
   }
 }
 
@@ -112,14 +130,18 @@ export function AppProvider({ platform, children }: { platform: Platform; childr
 
   const bump = useCallback(() => setRev((r) => r + 1), []);
 
-  const toast = useCallback((text: string, kind: Toast['kind'] = 'info') => {
-    const id = Date.now() + Math.random();
-    setToasts((ts) => [...ts, { id, text, kind }]);
-    setTimeout(
-      () => setToasts((ts) => ts.filter((x) => x.id !== id)),
-      kind === 'error' ? 8000 : 4000,
-    );
+  const dismiss = useCallback((id: number) => {
+    setToasts((ts) => ts.map((x) => (x.id === id ? { ...x, out: true } : x)));
+    setTimeout(() => setToasts((ts) => ts.filter((x) => x.id !== id)), motionMs('base'));
   }, []);
+  const toast = useCallback(
+    (text: string, kind: Toast['kind'] = 'info', action?: ToastAction) => {
+      const id = Date.now() + Math.random();
+      setToasts((ts) => [...ts, { id, text, kind, action }]);
+      setTimeout(() => dismiss(id), kind === 'error' || action ? 8000 : 4000);
+    },
+    [dismiss],
+  );
   const fail = useCallback((e: unknown) => toast(errorText(e), 'error'), [toast]);
 
   const setPrefs = useCallback((p: Partial<Prefs>) => {
@@ -132,11 +154,21 @@ export function AppProvider({ platform, children }: { platform: Platform; childr
   }, []);
 
   useEffect(() => {
-    const dark =
-      prefs.theme === 'dark' ||
-      (prefs.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
-    document.documentElement.classList.toggle('dark', dark);
-  }, [prefs.theme]);
+    const mq = matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const dark = prefs.theme === 'dark' || (prefs.theme === 'system' && mq.matches);
+      const root = document.documentElement;
+      root.classList.toggle('dark', dark);
+      // Android: bar icons follow the app theme; the web view may miss "Remove animations"
+      platform
+        .systemUi?.(!dark)
+        .then((on) => root.classList.toggle('no-motion', !on))
+        .catch(() => {});
+    };
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [prefs.theme, platform]);
 
   const save = useCallback(
     (o: { compact?: boolean } = {}) => {
@@ -183,44 +215,55 @@ export function AppProvider({ platform, children }: { platform: Platform; childr
     [bump, scheduleSave],
   );
 
-  const clearClipboard = useCallback(async (force = false) => {
-    const c = clip.current;
-    if (!c) return;
-    clearTimeout(c.timer);
-    clip.current = null;
-    try {
-      const now = await navigator.clipboard.readText().catch(() => null);
-      // only wipe if it still holds our value; if we cannot read, wipe to be safe
-      if (force || now === null || now === c.value) await navigator.clipboard.writeText('');
-    } catch {
-      /* clipboard unavailable */
-    }
-  }, []);
+  const clearClipboard = useCallback(
+    async (force = false) => {
+      const c = clip.current;
+      if (!c) return;
+      clearTimeout(c.timer);
+      clip.current = null;
+      if (platform.clipboard) return platform.clipboard.clear().catch(() => {});
+      try {
+        const now = await navigator.clipboard.readText().catch(() => null);
+        // only wipe if it still holds our value; if we cannot read, wipe to be safe
+        if (force || now === null || now === c.value) await navigator.clipboard.writeText('');
+      } catch {
+        /* clipboard unavailable */
+      }
+    },
+    [platform],
+  );
 
   const copySecret = useCallback(
     async (value: string) => {
       const s = sessionRef.current;
       const secs = s && !s.vault.locked ? s.vault.index.settings.clipboardSeconds : 30;
       await clearClipboard();
-      await navigator.clipboard.writeText(value);
+      if (platform.clipboard) await platform.clipboard.copy(value, secs * 1000);
+      else await navigator.clipboard.writeText(value);
+      haptic('light');
       clip.current = { value, timer: setTimeout(() => void clearClipboard(), secs * 1000) };
       toast(t('copied', { s: secs }), 'success');
     },
-    [clearClipboard, toast],
+    [clearClipboard, platform, toast],
   );
 
-  const lock = useCallback(async () => {
-    const s = sessionRef.current;
-    if (!s || s.vault.locked) return;
-    if (autoTimer.current) clearTimeout(autoTimer.current);
-    if (s.vault.dirty && s.loc.inPlace && prefsRef.current.autoSave) await save();
-    await saveChain.current;
-    s.vault.lock(); // unsaved changes stay encrypted in memory
-    await clearClipboard();
-    await platform.wipeTemps?.().catch(() => {});
-    setLocked(true);
-    bump();
-  }, [bump, clearClipboard, platform, save]);
+  const lock = useCallback(
+    async (o: { keepClipboard?: boolean } = {}) => {
+      const s = sessionRef.current;
+      if (!s || s.vault.locked) return;
+      if (autoTimer.current) clearTimeout(autoTimer.current);
+      if (s.vault.dirty && s.loc.inPlace && prefsRef.current.autoSave) await save();
+      await saveChain.current;
+      s.vault.lock(); // unsaved changes stay encrypted in memory
+      if (!o.keepClipboard) await clearClipboard();
+      await platform.wipeTemps?.().catch(() => {});
+      screenChange(() => {
+        setLocked(true);
+        bump();
+      });
+    },
+    [bump, clearClipboard, platform, save],
+  );
 
   const close = useCallback(async () => {
     const s = sessionRef.current;
@@ -230,9 +273,47 @@ export function AppProvider({ platform, children }: { platform: Platform; childr
     await clearClipboard();
     await platform.wipeTemps?.().catch(() => {});
     await s.vault.close();
-    setSession(null);
-    setLocked(true);
+    screenChange(() => {
+      setSession(null);
+      setLocked(true);
+    });
   }, [clearClipboard, platform, save]);
+
+  // ---------------------------------------------------------------- pickers
+  // A system picker we open (file chooser, Save as, keyfile) puts the app in the background or
+  // takes its focus. That is not the user leaving: auto-lock waits until the app is back, or the
+  // vault would lock under the picker and the chosen file would be lost. Back after more than
+  // 2 minutes still locks.
+  const trip = useRef<{ since: number; done: boolean } | null>(null);
+  const expectAway = useCallback(() => {
+    trip.current = { since: Date.now(), done: false };
+  }, []);
+  useEffect(() => {
+    const click = (e: MouseEvent) => {
+      if (e.target instanceof HTMLInputElement && e.target.type === 'file') expectAway();
+    };
+    document.addEventListener('click', click, true);
+    return () => document.removeEventListener('click', click, true);
+  }, [expectAway]);
+  const guarded = useMemo<Platform>(() => {
+    const g =
+      <A extends unknown[], R>(f: (...a: A) => Promise<R>) =>
+      async (...a: A) => {
+        expectAway();
+        try {
+          return await f(...a);
+        } finally {
+          if (trip.current) trip.current.done = true;
+        }
+      };
+    return {
+      ...platform,
+      pickVault: g(platform.pickVault.bind(platform)),
+      createLocation: g(platform.createLocation.bind(platform)),
+      pickFile: g(platform.pickFile.bind(platform)),
+      saveAs: g(platform.saveAs.bind(platform)),
+    };
+  }, [platform, expectAway]);
 
   // ---------------------------------------------------------------- auto-lock
   useEffect(() => {
@@ -251,21 +332,30 @@ export function AppProvider({ platform, children }: { platform: Platform; childr
       if (settings.autoLockMinutes > 0 && now - last > settings.autoLockMinutes * 60_000)
         void lock();
     }, 5000);
-    const blur = () => settings.lockOnBlur && void lock();
+    // leaving the app (to paste a copied secret elsewhere) keeps the clipboard: its timer clears it
+    const away = { keepClipboard: true };
+    const inPicker = () => !!trip.current && !trip.current.done;
+    const back = () => {
+      const t = trip.current;
+      if (!t) return;
+      trip.current = null;
+      tick = Date.now(); // a timer gap while the picker was up is not sleep
+      if (Date.now() - t.since > 120_000) void lock(away);
+    };
+    const blur = () => settings.lockOnBlur && !inPicker() && void lock(away);
     const vis = () => {
-      if (
-        document.visibilityState === 'hidden' &&
-        (platform.kind === 'android' || settings.lockOnBlur)
-      )
-        void lock();
+      if (document.visibilityState === 'visible') return back();
+      if (!inPicker() && (platform.kind === 'android' || settings.lockOnBlur)) void lock(away);
     };
     window.addEventListener('blur', blur);
+    window.addEventListener('focus', back);
     document.addEventListener('visibilitychange', vis);
-    const off = platform.onBackground(() => void lock());
+    const off = platform.onBackground(() => !inPicker() && void lock(away));
     return () => {
       evs.forEach((e) => window.removeEventListener(e, activity));
       clearInterval(iv);
       window.removeEventListener('blur', blur);
+      window.removeEventListener('focus', back);
       document.removeEventListener('visibilitychange', vis);
       off();
     };
@@ -287,23 +377,26 @@ export function AppProvider({ platform, children }: { platform: Platform; childr
 
   const value = useMemo<Ctx>(
     () => ({
-      platform,
+      platform: guarded,
       session,
       locked,
       rev,
       saving,
       prefs,
       setPrefs,
-      open: (s) => {
-        setSession(s);
-        setLocked(s.vault.locked);
-      },
+      // screen changes run in a transition so <ViewTransition> animates them
+      open: (s) =>
+        screenChange(() => {
+          setSession(s);
+          setLocked(s.vault.locked);
+        }),
       close,
       lock,
-      unlocked: () => {
-        setLocked(false);
-        bump();
-      },
+      unlocked: () =>
+        screenChange(() => {
+          setLocked(false);
+          bump();
+        }),
       mutate,
       save,
       toast,
@@ -312,7 +405,7 @@ export function AppProvider({ platform, children }: { platform: Platform; childr
       copySecret,
     }),
     [
-      platform,
+      guarded,
       session,
       locked,
       rev,
@@ -336,17 +429,47 @@ export function AppProvider({ platform, children }: { platform: Platform; childr
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 flex-col gap-2 sm:bottom-4"
+        className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+9.5rem)] z-50 flex flex-col items-center gap-2 px-4 md:bottom-6"
       >
         {toasts.map((x) => (
           <div
             key={x.id}
             role={x.kind === 'error' ? 'alert' : 'status'}
-            className={`pointer-events-auto rounded-lg px-4 py-2 text-sm text-white shadow-lg ${
-              x.kind === 'error' ? 'bg-danger' : x.kind === 'success' ? 'bg-ok' : 'bg-slate-800'
-            }`}
+            className={cx(
+              'pointer-events-auto flex w-full max-w-sm items-center gap-2 rounded-2xl border border-line bg-surface py-1.5 pr-1.5 pl-4 text-sm text-fg shadow-2xl shadow-black/30',
+              x.out ? 'animate-toast-out' : 'animate-toast-in',
+            )}
           >
-            {x.text}
+            <button
+              type="button"
+              onClick={() => dismiss(x.id)}
+              className="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
+            >
+              <span
+                className={cx(
+                  'grid size-7 shrink-0 place-items-center rounded-full text-white',
+                  x.kind === 'error' ? 'bg-danger' : x.kind === 'success' ? 'bg-ok' : 'bg-brand',
+                )}
+              >
+                <Icon
+                  name={x.kind === 'error' ? 'alert' : x.kind === 'success' ? 'check' : 'shield'}
+                  className="size-4"
+                />
+              </span>
+              <span className="min-w-0 flex-1">{x.text}</span>
+            </button>
+            {x.action && (
+              <button
+                type="button"
+                className="pressable min-h-11 rounded-xl px-3 font-semibold text-brand-fg hover:bg-raised"
+                onClick={() => {
+                  x.action!.run();
+                  dismiss(x.id);
+                }}
+              >
+                {x.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>

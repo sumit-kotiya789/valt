@@ -3,13 +3,17 @@ import { ZxcvbnFactory } from '@zxcvbn-ts/core';
 import * as common from '@zxcvbn-ts/language-common';
 import * as en from '@zxcvbn-ts/language-en';
 import {
+  useCallback,
   useEffect,
+  useEffectEvent,
+  useLayoutEffect,
   useId,
   useMemo,
   useRef,
   useState,
   type ButtonHTMLAttributes,
   type ComponentProps,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import { t } from './i18n.ts';
@@ -29,12 +33,12 @@ export function Button({
       type="button"
       {...p}
       className={cx(
-        'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50',
-        variant === 'primary' && 'bg-brand text-white hover:bg-brand-hover',
-        variant === 'secondary' &&
-          'border border-slate-300 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800',
+        'pressable inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 md:min-h-9',
+        variant === 'primary' &&
+          'bg-brand text-white shadow-[0_10px_30px_-12px_var(--brand)] hover:bg-brand-hover',
+        variant === 'secondary' && 'border border-line bg-surface hover:bg-raised',
         variant === 'danger' && 'bg-danger text-white hover:opacity-90',
-        variant === 'ghost' && 'hover:bg-slate-100 dark:hover:bg-slate-800',
+        variant === 'ghost' && 'hover:bg-raised active:bg-raised',
         className,
       )}
     />
@@ -59,7 +63,7 @@ export function Field({
         {label}
       </label>
       {children(id)}
-      {hint && <div className="text-xs text-slate-500 dark:text-slate-400">{hint}</div>}
+      {hint && <div className="text-xs text-muted">{hint}</div>}
       {error && (
         <div role="alert" className="text-xs text-danger">
           {error}
@@ -70,7 +74,7 @@ export function Field({
 }
 
 export const inputCls =
-  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900';
+  'min-h-12 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base outline-none focus:border-brand focus:ring-4 focus:ring-brand/20 md:min-h-9 md:text-sm';
 
 export function Input(p: ComponentProps<'input'>) {
   return <input {...p} className={cx(inputCls, p.className)} />;
@@ -118,10 +122,7 @@ export function StrengthMeter({ password }: { password: string }) {
         {[0, 1, 2, 3, 4].map((i) => (
           <div
             key={i}
-            className={cx(
-              'flex-1 rounded',
-              password && i <= score ? colors[score] : 'bg-slate-200 dark:bg-slate-700',
-            )}
+            className={cx('flex-1 rounded', password && i <= score ? colors[score] : 'bg-raised')}
           />
         ))}
       </div>
@@ -150,7 +151,7 @@ export function SecretInput({
 }) {
   const [show, setShow] = useState(false);
   return (
-    <div className="flex gap-1">
+    <div className="relative">
       <input
         id={id}
         name={name}
@@ -161,13 +162,14 @@ export function SecretInput({
         autoCapitalize="off"
         autoFocus={autoFocus}
         placeholder={placeholder}
-        className={cx(inputCls, 'mono')}
+        className={cx(inputCls, 'mono pr-12')}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
       <Button
         variant="ghost"
         aria-label={show ? t('hide') : t('reveal')}
+        className="absolute top-1/2 right-1 min-h-10 min-w-10 -translate-y-1/2 text-muted md:min-h-7 md:min-w-7"
         onClick={() => setShow(!show)}
       >
         <Icon name={show ? 'eyeOff' : 'eye'} />
@@ -176,24 +178,112 @@ export function SecretInput({
   );
 }
 
+/**
+ * Android back gesture / browser Back closes the top layer (sheet, detail, menu) instead of
+ * leaving the app. Each open layer owns one history entry. Layers open and close in bursts (a
+ * menu closes as the sheet it chose opens), and history.back() fixes its target when called,
+ * so history is never moved per layer: once per burst it is brought to the layer count.
+ */
+const layers: (() => void)[] = [];
+let depth = 0; // history entries we own above the page's own
+let going: number | null = null; // depth a history.go() in flight returns to
+let queued = false;
+function syncHistory() {
+  queued = false;
+  if (going !== null) return; // resynced when it lands
+  if (layers.length > depth)
+    for (; depth < layers.length; depth++) history.pushState(history.state, '');
+  else if (layers.length < depth) {
+    going = layers.length;
+    history.go(layers.length - depth);
+  }
+}
+function scheduleSync() {
+  if (queued) return;
+  queued = true;
+  queueMicrotask(syncHistory);
+}
+if (typeof window !== 'undefined')
+  window.addEventListener('popstate', () => {
+    if (going !== null) {
+      depth = going;
+      going = null;
+    } else {
+      // the user went Back: close the top layer
+      depth = Math.max(0, depth - 1);
+      layers.pop()?.();
+    }
+    scheduleSync();
+  });
+export function useBackLayer(active: boolean, close: () => void): () => boolean {
+  const onBack = useEffectEvent(close);
+  const mine = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    const entry = () => onBack();
+    mine.current = entry;
+    layers.push(entry);
+    scheduleSync();
+    return () => {
+      const i = layers.indexOf(entry);
+      if (i < 0) return; // closed by Back: already off the stack
+      layers.splice(i, 1);
+      scheduleSync();
+    };
+  }, [active]);
+  /** Whether this layer is the top one (it alone should react to Escape). Stable. */
+  return useCallback(() => layers.at(-1) === mine.current, []);
+}
+
+/**
+ * Dialog. Phones: a bottom sheet (drag the handle down to close) or, with `page`, a
+ * full-screen page that slides in from the right. Wider screens: a centred card.
+ * Closing from inside (X, scrim, Escape, Back, drag) plays the exit animation first.
+ */
 export function Modal({
   title,
   onClose,
   children,
   wide,
+  page,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  page?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [closing, setClosing] = useState(false);
+  const drag = useRef<{ y: number; dy: number; t: number } | null>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+  const closed = useRef(false);
+  const close = useCallback(() => {
+    if (closed.current) return;
+    closed.current = true;
+    setClosing(true);
+    setTimeout(() => onCloseRef.current(), motionMs('base'));
+  }, []);
+  const isTop = useBackLayer(true, close);
+  // Phones: a field inside keeps the soft keyboard up after the sheet is gone (and the next
+  // Back only hides the keyboard). Blur it while it is still in the document.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    return () => {
+      const a = document.activeElement;
+      if (a instanceof HTMLElement && el?.contains(a)) a.blur();
+    };
+  }, []);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     const el = ref.current;
     (el?.querySelector('input,textarea,select,button') as HTMLElement | null)?.focus();
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (!isTop()) return; // a sheet opened from this one handles its own keys
+      if (e.key === 'Escape') close();
       if (e.key === 'Tab' && el) {
         const f = [
           ...el.querySelectorAll<HTMLElement>(
@@ -221,35 +311,169 @@ export function Modal({
       document.removeEventListener('keydown', key);
       prev?.focus();
     };
-  }, [onClose]);
+  }, [close, isTop]);
+
+  // drag-to-dismiss (bottom sheet only): follows the finger, closes past 25% or on a flick
+  const sheet = !page && matchMedia('(max-width: 639px)').matches;
+  const onDown = (e: ReactPointerEvent) => {
+    if (!sheet || e.button !== 0) return;
+    drag.current = { y: e.clientY, dy: 0, t: e.timeStamp };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onMove = (e: ReactPointerEvent) => {
+    const d = drag.current;
+    if (!d || !ref.current) return;
+    d.dy = Math.max(0, e.clientY - d.y);
+    ref.current.style.transition = 'none';
+    ref.current.style.translate = `0 ${d.dy}px`;
+  };
+  const onUp = (e: ReactPointerEvent) => {
+    const d = drag.current;
+    drag.current = null;
+    const el = ref.current;
+    if (!d || !el) return;
+    const flick = d.dy / Math.max(1, e.timeStamp - d.t) > 0.6;
+    if (d.dy > el.offsetHeight / 4 || (flick && d.dy > 24)) return close();
+    el.style.transition = 'translate var(--dur-base) var(--ease-spring)';
+    el.style.translate = '';
+  };
+
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
+    <div
+      className={cx(
+        'fixed inset-0 z-40 flex justify-center',
+        page ? 'sm:items-center sm:p-4' : 'items-end sm:items-center sm:p-4',
+      )}
+    >
+      <div
+        aria-hidden
+        className={cx(
+          'absolute inset-0 bg-black/50',
+          closing ? 'animate-fade-out' : 'animate-fade-in',
+        )}
+        onClick={close}
+      />
       <div
         ref={ref}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         className={cx(
-          'max-h-[95vh] w-full overflow-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl dark:bg-slate-900',
+          'relative flex w-full flex-col bg-surface text-fg shadow-2xl sm:max-h-[90vh] sm:rounded-3xl sm:border sm:border-line',
+          page
+            ? 'h-full pt-[env(safe-area-inset-top)] sm:h-auto sm:pt-0'
+            : 'max-h-[92vh] rounded-t-3xl pb-[env(safe-area-inset-bottom)] sm:pb-0',
           wide ? 'sm:max-w-3xl' : 'sm:max-w-lg',
+          closing
+            ? page
+              ? 'max-sm:animate-page-out sm:animate-pop-out'
+              : 'max-sm:animate-sheet-out sm:animate-pop-out'
+            : page
+              ? 'max-sm:animate-page-in sm:animate-pop-in'
+              : 'max-sm:animate-sheet-in sm:animate-pop-in',
         )}
       >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <Button variant="ghost" aria-label={t('close')} onClick={onClose}>
-            <Icon name="x" />
-          </Button>
+        <div
+          className={cx('shrink-0 touch-none', !page && 'max-sm:pt-2')}
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+        >
+          {!page && (
+            <div aria-hidden className="mx-auto h-1.5 w-10 rounded-full bg-line sm:hidden" />
+          )}
+          <div className="flex items-center gap-2 px-5 pt-3 pb-2 sm:pt-5">
+            {page && (
+              <Button
+                variant="ghost"
+                aria-label={t('close')}
+                className="-ml-3 min-w-12 sm:hidden"
+                onClick={close}
+              >
+                <Icon name="back" className="size-5" />
+              </Button>
+            )}
+            <h2 className="min-w-0 flex-1 truncate text-xl font-semibold">{title}</h2>
+            <Button
+              variant="ghost"
+              aria-label={t('close')}
+              className={cx('-mr-2 min-w-12', page && 'max-sm:hidden')}
+              onClick={close}
+            >
+              <Icon name="x" className="size-5" />
+            </Button>
+          </div>
         </div>
-        {children}
+        <div className="min-h-0 flex-1 overflow-auto overscroll-contain px-5 pt-1 pb-5">
+          {children}
+        </div>
       </div>
     </div>
   );
 }
 
+/** Android-style on/off row. Only opacity and transform animate. */
+export function Switch({
+  checked,
+  onChange,
+  label,
+  hint,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: ReactNode;
+  hint?: ReactNode;
+  disabled?: boolean;
+}) {
+  return (
+    <label
+      className={cx(
+        'flex min-h-14 items-center gap-4 py-2',
+        disabled ? 'opacity-50' : 'cursor-pointer',
+      )}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-base md:text-sm">{label}</span>
+        {hint && <span className="mt-0.5 block text-xs text-muted">{hint}</span>}
+      </span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className="relative h-7 w-12 shrink-0 rounded-full border border-line bg-raised"
+      >
+        <span
+          aria-hidden
+          className={cx(
+            'absolute -inset-px rounded-full bg-brand transition-opacity duration-(--dur-base)',
+            checked ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+        <span
+          aria-hidden
+          className={cx(
+            'absolute top-0.5 left-0.5 size-5.5 rounded-full bg-white shadow transition-[translate] duration-(--dur-base) ease-(--ease-spring)',
+            checked && 'translate-x-5',
+          )}
+        />
+      </button>
+    </label>
+  );
+}
+
+/** Loading placeholder with a shimmer sweep (static when animations are off). */
+export function Skeleton({ className }: { className?: string }) {
+  return <div aria-hidden className={cx('shimmer rounded-xl bg-raised', className)} />;
+}
+
 export function Spinner({ label }: { label?: string }) {
   return (
-    <div role="status" className="flex items-center gap-2 text-sm text-slate-500">
-      <span className="size-4 animate-spin rounded-full border-2 border-slate-300 border-t-[var(--brand)]" />
+    <div role="status" className="flex items-center gap-2 text-sm text-muted">
+      <span className="size-4 animate-spin rounded-full border-2 border-line border-t-[var(--brand)]" />
       {label}
     </div>
   );
@@ -278,9 +502,21 @@ const paths: Record<string, string> = {
   shield: 'M12 3l8 3v6c0 5-3.5 8.5-8 9.5C7.5 20.5 4 17 4 12V6z',
   menu: 'M4 6h16M4 12h16M4 18h16',
   back: 'M15 6l-6 6 6 6',
+  chevron: 'M9 6l6 6-6 6',
+  fingerprint:
+    'M12 11v3c0 2.6-.5 4.9-1.5 7M8.6 8.5A4 4 0 0116 11v3c0 1.6-.2 3.1-.6 4.5M8 11v3c0 1.6-.3 3.1-.9 4.4M5.2 15.6c.2-1.1.3-2.4.3-3.6a6.5 6.5 0 0111.9-3.6M18.4 11.4c.1.3.1.7.1 1 0 2-.2 3.9-.6 5.6M4 8.3A9 9 0 0120.3 8M14.3 21c.3-.9.6-1.9.8-2.9',
   history: 'M3 12a9 9 0 103-6.7M3 4v4h4M12 8v4l3 2',
   tag: 'M3 12V3h9l9 9-9 9z',
   check: 'M5 12l5 5 9-10',
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  sort: 'M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4',
+  more: 'M12 5h.01M12 12h.01M12 19h.01',
+  restore: 'M3 12a9 9 0 103-6.7M3 4v4h4',
+  logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11',
+  sun: 'M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z',
+  monitor: 'M3 5h18v11H3zM8 20h8M12 16v4',
+  tools: 'M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z',
   alert:
     'M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 001.7 3h16.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z',
 };
@@ -307,6 +543,25 @@ export function Icon({
     </svg>
   );
 }
+
+/** Vibration patterns (ms). Android needs the VIBRATE permission; elsewhere a no-op. */
+const HAPTIC = { light: 12, warning: [40, 60, 40, 60, 40], success: [16, 70, 28] };
+export function haptic(kind: keyof typeof HAPTIC) {
+  try {
+    navigator.vibrate?.(HAPTIC[kind]);
+  } catch {
+    /* no vibrator */
+  }
+}
+
+/** A motion token in ms (0 when animations are off), to wait for an animation to finish. */
+export function motionMs(token: 'fast' | 'base' | 'slow'): number {
+  return (
+    parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--dur-${token}`)) || 0
+  );
+}
+export const settle = (token: 'fast' | 'base' | 'slow') =>
+  new Promise<void>((r) => setTimeout(r, motionMs(token)));
 
 export function fmtSize(n: number): string {
   if (n < 1024) return `${n} B`;

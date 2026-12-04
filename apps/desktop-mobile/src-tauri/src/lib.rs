@@ -27,6 +27,49 @@ fn nav_allowed(url: &Url) -> bool {
     }
 }
 
+/// Android: copy a secret with a native clear timer (see android::clip_copy).
+#[tauri::command(async)]
+fn clip_copy<R: Runtime>(
+    app: AppHandle<R>,
+    text: String,
+    clear_after_ms: u64,
+    note: String,
+    channel: String,
+) -> files::Res<()> {
+    #[cfg(target_os = "android")]
+    return android::clip_copy(&app, &text, clear_after_ms, &note, &channel);
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, text, clear_after_ms, note, channel);
+        Err("not available".into())
+    }
+}
+
+/// Android: clear our clip now and cancel its timer.
+#[tauri::command(async)]
+fn clip_clear<R: Runtime>(app: AppHandle<R>) -> files::Res<()> {
+    #[cfg(target_os = "android")]
+    return android::clip_clear(&app);
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(())
+    }
+}
+
+/// Android: match the status/navigation bar icons to the in-app theme. Returns whether OS
+/// animations are on (false under "Remove animations"); always true elsewhere.
+#[tauri::command(async)]
+fn system_ui<R: Runtime>(app: AppHandle<R>, light: bool) -> bool {
+    #[cfg(target_os = "android")]
+    return android::system_ui(&app, light).unwrap_or(true);
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, light);
+        true
+    }
+}
+
 fn is_vault(p: &Path) -> bool {
     p.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("vault"))
@@ -105,6 +148,9 @@ pub fn run() {
             bio::bio_store,
             bio::bio_load,
             bio::bio_remove,
+            system_ui,
+            clip_copy,
+            clip_clear,
         ])
         .setup(|app| {
             files::clean_temp(app.handle());

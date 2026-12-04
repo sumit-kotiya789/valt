@@ -69,6 +69,38 @@ patch(join(main, 'AndroidManifest.xml'), (s) =>
         '<application\n        android:allowBackup="false"\n        android:fullBackupContent="false"\n        android:dataExtractionRules="@xml/data_extraction_rules"',
       ),
 );
+// haptics (navigator.vibrate): a normal permission, granted at install without a prompt
+patch(join(main, 'AndroidManifest.xml'), (s) =>
+  s.includes('android.permission.VIBRATE')
+    ? s
+    : s.replace(
+        '<application',
+        '<uses-permission android:name="android.permission.VIBRATE" />\n\n    <application',
+      ),
+);
+// clears a copied secret on time although Android freezes a backgrounded app (VaultPlugin.kt):
+// a short foreground service while a secret is on the clipboard, an alarm as the fallback
+patch(join(main, 'AndroidManifest.xml'), (s) =>
+  s.includes('ClipClearReceiver')
+    ? s
+    : s.replace(
+        '</application>',
+        '    <receiver android:name="app.vaultshell.ClipClearReceiver" android:exported="false" />\n    </application>',
+      ),
+);
+patch(join(main, 'AndroidManifest.xml'), (s) =>
+  s.includes('ClipClearService')
+    ? s
+    : s
+        .replace(
+          '<application',
+          '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n\n    <application',
+        )
+        .replace(
+          '</application>',
+          '    <service android:name="app.vaultshell.ClipClearService" android:exported="false" android:foregroundServiceType="shortService" />\n    </application>',
+        ),
+);
 write(
   join(main, 'res', 'xml', 'data_extraction_rules.xml'),
   `<?xml version="1.0" encoding="utf-8"?>

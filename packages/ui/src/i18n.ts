@@ -292,6 +292,23 @@ const en = {
   locked: 'Locked.',
   mobileItems: 'Items',
   mobileMenu: 'Menu',
+  unlockHint: 'Enter your master password',
+  tapToUnlock: 'Tap to unlock',
+  chipAll: 'All',
+  chip_credential: 'Logins',
+  chip_env: 'Env sets',
+  chip_note: 'Notes',
+  chip_file: 'Files',
+  clearSearch: 'Clear search',
+  sortAsc: 'Ascending',
+  sortDesc: 'Descending',
+  undo: 'Undo',
+  movedToTrash: 'Moved "{name}" to trash.',
+  groupGeneral: 'General',
+  groupSecurity: 'Security',
+  groupData: 'Data',
+  upgradeKdfHint: 'Makes guessing your password slower. Unlocking takes longer too.',
+  clipboardChannel: 'Clipboard clearing',
 };
 
 export type Key = keyof typeof en;

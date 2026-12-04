@@ -1,6 +1,23 @@
-/** Unlocked layout: sidebar (folders/projects/tags/trash), virtualized list, detail pane. */
+/**
+ * Unlocked layout. Wide screens: sidebar, list, detail side by side. Phones: a large title that
+ * collapses into the top bar, filter chips, swipe actions on rows, a + button, a side menu
+ * (also from the left edge), a bottom tab bar, and the detail sliding in from the right.
+ */
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  ViewTransition,
+  type CSSProperties,
+  type DragEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import {
   allTags,
   searchItems,
@@ -9,12 +26,13 @@ import {
   type Item,
   type ItemKind,
   type SortKey,
+  type Vault,
 } from '@vault/core';
 import { branding } from '../../../../branding.config.ts';
 import { t } from '../i18n.ts';
 import { streamChunks } from '../platform.ts';
 import { useApp } from '../state.tsx';
-import { Button, Icon, Input, Modal, cx, fmtDate, fmtSize } from '../ui.tsx';
+import { Button, Icon, Input, Modal, cx, fmtDate, fmtSize, haptic, useBackLayer } from '../ui.tsx';
 import {
   ExportDialog,
   GeneratorDialog,
@@ -23,7 +41,7 @@ import {
   SettingsDialog,
   VerifyDialog,
 } from './Dialogs.tsx';
-import { ItemDetail } from './ItemDetail.tsx';
+import { ItemDetail, KIND_ICON, KIND_TILE } from './ItemDetail.tsx';
 import { backupVault, Logo } from './Start.tsx';
 
 type View =
@@ -45,13 +63,44 @@ type DialogName =
   | 'folder'
   | null;
 
-const KIND_ICON: Record<ItemKind, string> = {
-  file: 'file',
-  credential: 'key',
-  note: 'note',
-  env: 'env',
-};
 const DAY = 86_400_000;
+/** Touches starting this close to the left edge open the side menu, not a row swipe. */
+const EDGE = 24;
+/** How far a swiped row slides to show its action. */
+const REVEAL = 88;
+const SORTS = ['title', 'updated', 'created', 'size', 'expires', 'type'] as const;
+const CHIPS: View[] = [
+  { type: 'all' },
+  { type: 'favorites' },
+  { type: 'kind', id: 'credential' },
+  { type: 'kind', id: 'env' },
+  { type: 'kind', id: 'note' },
+  { type: 'kind', id: 'file' },
+  { type: 'expiring' },
+];
+const viewKey = (v: View) => ('id' in v ? `${v.type}:${v.id}` : v.type);
+const narrow = () => matchMedia('(max-width: 1023px)').matches;
+
+function viewTitle(v: View, vault: Vault): string {
+  switch (v.type) {
+    case 'all':
+      return t('all');
+    case 'favorites':
+      return t('favorites');
+    case 'expiring':
+      return t('expiring');
+    case 'trash':
+      return t('trash');
+    case 'folder':
+      return vault.index.folders[v.id]?.name ?? t('folders');
+    case 'tag':
+      return `#${v.id}`;
+    case 'kind':
+      return t(`chip_${v.id}`);
+    case 'project':
+      return v.id;
+  }
+}
 
 /** Recursively collects files from a dropped directory entry. */
 async function entryFiles(
@@ -77,16 +126,20 @@ async function entryFiles(
 export function Main() {
   const { session, rev, saving, mutate, save, lock, toast, fail, confirm, platform } = useApp();
   const vault = session!.vault;
-  const [view, setView] = useState<View>({ type: 'all' });
+  const [view, setViewState] = useState<View>({ type: 'all' });
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('title');
   const [desc, setDesc] = useState(false);
   const [selected, setSelected] = useState<Id | null>(null);
   const [dialog, setDialog] = useState<DialogName>(null);
   const [drawer, setDrawer] = useState(false);
+  const [sortSheet, setSortSheet] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const phoneSearch = useRef<HTMLInputElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const dirInput = useRef<HTMLInputElement>(null);
   const idx = vault.index;
@@ -112,6 +165,21 @@ export function Main() {
       : r;
     // rev: vault mutates in place; re-run on every change
   }, [idx, vault, query, sort, desc, view, rev]);
+
+  // Phones: the detail slides over the list (a view transition). Wide screens switch at once,
+  // so clicking through items is never held up by an animation.
+  const select = useCallback((id: Id | null) => {
+    if (narrow()) startTransition(() => setSelected(id));
+    else setSelected(id);
+  }, []);
+  useBackLayer(selected !== null, () => select(null));
+
+  const setView = (v: View) => {
+    setViewState(v);
+    setSelected(null);
+    setDrawer(false);
+    scroller.current?.scrollTo({ top: 0 });
+  };
 
   const addFiles = useCallback(
     async (files: { file: File; path: string[] }[]) => {
@@ -184,6 +252,32 @@ export function Main() {
     }
   }, [confirm, idx, mutate, selected]);
 
+  /** Swipe left: to trash at once (it is recoverable), with Undo in the toast. */
+  const trashWithUndo = async (id: Id) => {
+    const it = idx.items[id];
+    if (!it) return;
+    try {
+      await mutate((v) => v.trashItem(id));
+      haptic('light');
+      toast(t('movedToTrash', { name: it.title }), 'info', {
+        label: t('undo'),
+        run: () => void mutate((v) => v.restoreItem(id)).catch(fail),
+      });
+    } catch (e) {
+      fail(e);
+    }
+  };
+  const toggleFavorite = (id: Id) => {
+    const it = idx.items[id];
+    if (!it) return;
+    haptic('light');
+    void mutate((v) => v.updateItem(id, { favorite: !it.favorite })).catch(fail);
+  };
+  const emptyTrash = async () => {
+    if (await confirm({ title: t('emptyTrashAll'), body: t('confirmEmptyTrash'), danger: true }))
+      await mutate((v) => v.emptyTrash());
+  };
+
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
@@ -207,6 +301,12 @@ export function Main() {
   const last = idx.backup.lastBackupAt;
   const days = last ? Math.floor((Date.now() - last) / DAY) : null;
   const backupStale = days === null || days > 7;
+  const backupText =
+    days === null
+      ? t('neverBackedUp')
+      : days === 0
+        ? t('lastBackupToday')
+        : t('lastBackup', { n: days });
 
   const doBackup = async () => {
     try {
@@ -220,35 +320,153 @@ export function Main() {
     }
   };
 
+  const title = viewTitle(view, vault);
+  const tab =
+    dialog === 'settings' ? 3 : searching || query ? 2 : view.type === 'favorites' ? 1 : 0;
+  const swipe = view.type !== 'trash' && matchMedia('(pointer: coarse)').matches;
+
   const sidebar = (
     <Sidebar
       view={view}
-      setView={(v) => {
-        setView(v);
-        setSelected(null);
-        setDrawer(false);
-      }}
+      setView={setView}
       onNewFolder={() => setDialog('folder')}
-      openDialog={setDialog}
+      openDialog={(d) => (setDrawer(false), setDialog(d))}
     />
   );
 
-  return (
-    <div className="flex h-full flex-col">
-      {/* top bar */}
-      <header className="flex items-center gap-2 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
+  const phoneHeader = (
+    <div className="px-4 pt-1 pb-3 md:hidden">
+      <div className="flex items-center gap-1">
+        <h1 className="min-w-0 flex-1 truncate text-3xl font-bold tracking-tight">{title}</h1>
+        {view.type === 'trash' && (
+          <Button variant="danger" disabled={!items.length} onClick={emptyTrash}>
+            {t('emptyTrashAll')}
+          </Button>
+        )}
         <Button
           variant="ghost"
-          className="md:hidden"
+          aria-label={t('sortBy')}
+          className="-mr-2 min-w-12"
+          onClick={() => setSortSheet(true)}
+        >
+          <Icon name="sort" className="size-5" />
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+        {t('items', { n: items.length })}
+        {backupStale && (
+          <button
+            type="button"
+            onClick={doBackup}
+            className="pressable inline-flex h-8 items-center gap-1.5 rounded-full bg-warn/15 px-3 text-xs font-semibold text-warn"
+          >
+            <Icon name="alert" className="size-3.5" /> {backupText} · {t('backupNow')}
+          </button>
+        )}
+      </div>
+      <label className="relative mt-3 block">
+        <span className="sr-only">{t('search')}</span>
+        <Icon
+          name="search"
+          className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted"
+        />
+        <input
+          ref={phoneSearch}
+          enterKeyHint="search"
+          autoComplete="off"
+          placeholder={t('searchHint')}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onFocus={() => setSearching(true)}
+          onBlur={() => setSearching(false)}
+          className="h-12 w-full rounded-2xl border border-line bg-raised pr-12 pl-12 text-base outline-none placeholder:text-muted focus:border-brand focus:ring-4 focus:ring-brand/20"
+        />
+        {query && (
+          <button
+            type="button"
+            aria-label={t('clearSearch')}
+            className="absolute top-1/2 right-1 grid size-10 -translate-y-1/2 place-items-center rounded-full text-muted"
+            onClick={() => setQuery('')}
+          >
+            <Icon name="x" />
+          </button>
+        )}
+      </label>
+      <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]">
+        {CHIPS.map((c) => {
+          const on = viewKey(c) === viewKey(view);
+          return (
+            <button
+              key={viewKey(c)}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setView(c)}
+              className={cx(
+                'pressable h-9 shrink-0 rounded-full px-4 text-sm font-medium',
+                on ? 'bg-brand text-white' : 'border border-line bg-surface text-muted',
+              )}
+            >
+              {c.type === 'all' ? t('chipAll') : viewTitle(c, vault)}
+            </button>
+          );
+        })}
+      </div>
+      {currentFolder && (
+        <Breadcrumbs
+          id={currentFolder}
+          onPick={(id) => setView(id ? { type: 'folder', id } : { type: 'all' })}
+        />
+      )}
+    </div>
+  );
+
+  const empty =
+    view.type === 'trash' ? (
+      <Empty icon="trash" text={t('emptyTrash')} />
+    ) : query ? (
+      <Empty icon="search" text={t('emptySearch')} />
+    ) : (
+      <Empty icon="shield" text={t('emptyVault')}>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <Button variant="primary" onClick={() => setDialog('credential')}>
+            <Icon name="key" /> {t('newCredential')}
+          </Button>
+          <Button onClick={() => fileInput.current?.click()}>
+            <Icon name="upload" /> {t('addFiles')}
+          </Button>
+        </div>
+      </Empty>
+    );
+
+  return (
+    <div className="with-list-timeline flex h-full flex-col">
+      {/* top bar (phones: menu, a title that appears once the large one scrolls away, lock) */}
+      <header
+        className={cx(
+          'flex items-center gap-1 px-1.5 py-1 md:gap-2 md:border-b md:border-line md:px-3 md:py-2',
+          selected && 'max-md:hidden',
+        )}
+      >
+        <Button
+          variant="ghost"
+          className="min-w-12 md:hidden"
           aria-label={t('mobileMenu')}
           onClick={() => setDrawer(true)}
         >
-          <Icon name="menu" />
+          <Icon name="menu" className="size-5" />
         </Button>
-        <Logo size={24} />
-        <span className="hidden font-semibold sm:inline">{idx.name}</span>
-        <div className="relative mx-2 max-w-md flex-1">
-          <Icon name="search" className="absolute top-2.5 left-2 text-slate-400" />
+        <span className="hidden md:inline-flex">
+          <Logo size={24} />
+        </span>
+        <span className="hidden font-semibold md:inline">{idx.name}</span>
+        <span
+          aria-hidden
+          className="collapse-title min-w-0 flex-1 truncate font-semibold md:hidden"
+        >
+          {title}
+        </span>
+        <div className="relative mx-2 hidden max-w-md flex-1 md:block">
+          <Icon name="search" className="absolute top-2.5 left-2.5 text-muted" />
           <Input
             ref={searchRef}
             aria-label={t('search')}
@@ -263,15 +481,11 @@ export function Main() {
           onClick={doBackup}
           data-testid="backup-status"
           className={cx(
-            'hidden rounded-full px-2 py-1 text-xs sm:block',
+            'pressable hidden rounded-full px-2.5 py-1 text-xs font-medium md:block',
             backupStale ? 'bg-warn/15 text-warn' : 'bg-ok/15 text-ok',
           )}
         >
-          {days === null
-            ? t('neverBackedUp')
-            : days === 0
-              ? t('lastBackupToday')
-              : t('lastBackup', { n: days })}
+          {backupText}
         </button>
         {(vault.dirty > 0 || saving) && (
           <Button
@@ -286,22 +500,28 @@ export function Main() {
                 : t('downloadVault')}
           </Button>
         )}
-        <Button variant="ghost" aria-label={t('settings')} onClick={() => setDialog('settings')}>
+        <Button
+          variant="ghost"
+          className="max-md:hidden"
+          aria-label={t('settings')}
+          onClick={() => setDialog('settings')}
+        >
           <Icon name="gear" />
         </Button>
         <Button
           variant="ghost"
+          className="min-w-12"
           aria-label={t('lock')}
           data-testid="lock"
           onClick={() => void lock()}
         >
-          <Icon name="lock" />
+          <Icon name="lock" className="size-5 md:size-4" />
         </Button>
       </header>
       {backupStale && (
         <div
           role="alert"
-          className="flex items-center gap-2 bg-warn/15 px-3 py-1.5 text-sm text-warn"
+          className="hidden items-center gap-2 bg-warn/15 px-3 py-1.5 text-sm text-warn md:flex"
         >
           <Icon name="alert" /> {days === null ? t('backupNever') : t('backupWarning')}
           <Button variant="ghost" className="ml-auto text-warn underline" onClick={doBackup}>
@@ -310,25 +530,17 @@ export function Main() {
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-60 shrink-0 overflow-auto border-r border-slate-200 md:block dark:border-slate-800">
+        <aside className="hidden w-60 shrink-0 overflow-auto border-r border-line md:block">
           {sidebar}
         </aside>
-        {drawer && (
-          <div className="fixed inset-0 z-30 flex md:hidden" onClick={() => setDrawer(false)}>
-            <aside
-              className="h-full w-72 overflow-auto bg-white pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-xl dark:bg-slate-900"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {sidebar}
-            </aside>
-            <div className="flex-1 bg-black/30" />
-          </div>
-        )}
+        <Drawer open={drawer} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)}>
+          {sidebar}
+        </Drawer>
         {/* list */}
         <section
           aria-label={t('items', { n: items.length })}
           className={cx(
-            'relative flex min-w-0 flex-1 flex-col border-r border-slate-200 lg:max-w-md dark:border-slate-800',
+            'relative flex min-w-0 flex-1 flex-col md:border-r md:border-line lg:max-w-md',
             selected && 'hidden lg:flex',
           )}
           onDragOver={(e) => {
@@ -340,7 +552,7 @@ export function Main() {
           onDragLeave={() => setDragOver(false)}
           onDrop={onDrop}
         >
-          <div className="flex items-center gap-1 border-b border-slate-200 px-2 py-1.5 dark:border-slate-800">
+          <div className="flex items-center gap-1 md:border-b md:border-line md:px-2 md:py-1.5">
             {view.type !== 'trash' ? (
               <>
                 <NewMenu
@@ -376,58 +588,61 @@ export function Main() {
             ) : (
               <Button
                 variant="danger"
+                className="max-md:hidden"
                 disabled={!items.length}
-                onClick={async () => {
-                  if (
-                    await confirm({
-                      title: t('emptyTrashAll'),
-                      body: t('confirmEmptyTrash'),
-                      danger: true,
-                    })
-                  )
-                    await mutate((v) => v.emptyTrash());
-                }}
+                onClick={emptyTrash}
               >
                 {t('emptyTrashAll')}
               </Button>
             )}
-            <span className="ml-auto text-xs text-slate-500">
+            <span className="ml-auto hidden text-xs text-muted md:inline">
               {t('items', { n: items.length })}
             </span>
             <select
               aria-label={t('sortBy')}
-              className="rounded border border-slate-300 bg-transparent px-1 py-1 text-xs dark:border-slate-700"
+              className="hidden rounded-lg border border-line bg-surface px-1 py-1 text-xs md:block"
               value={sort}
               onChange={(e) => setSort(e.target.value as SortKey)}
             >
-              {(['title', 'updated', 'created', 'size', 'expires', 'type'] as const).map((k) => (
+              {SORTS.map((k) => (
                 <option key={k} value={k}>
                   {t(`sort_${k}`)}
                 </option>
               ))}
             </select>
-            <Button variant="ghost" aria-label="direction" onClick={() => setDesc(!desc)}>
+            <Button
+              variant="ghost"
+              className="max-md:hidden"
+              aria-label="direction"
+              onClick={() => setDesc(!desc)}
+            >
               {desc ? '↓' : '↑'}
             </Button>
           </div>
           {currentFolder && (
-            <Breadcrumbs
-              id={currentFolder}
-              onPick={(id) => setView(id ? { type: 'folder', id } : { type: 'all' })}
-            />
+            <div className="hidden md:block">
+              <Breadcrumbs
+                id={currentFolder}
+                onPick={(id) => setView(id ? { type: 'folder', id } : { type: 'all' })}
+              />
+            </div>
           )}
           {busy && (
-            <div className="px-3 py-1 text-xs text-slate-500">
+            <div className="px-3 py-1 text-xs text-muted">
               {t('saving')} {busy}
             </div>
           )}
           <ItemList
+            key={viewKey(view)}
+            scroller={scroller}
             items={items}
             selected={selected}
-            onSelect={setSelected}
-            empty={
-              view.type === 'trash' ? t('emptyTrash') : query ? t('emptySearch') : t('emptyVault')
-            }
+            onSelect={select}
+            header={phoneHeader}
+            empty={empty}
+            swipe={swipe}
+            onTrash={trashWithUndo}
+            onFavorite={toggleFavorite}
           />
           {dragOver && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center border-2 border-dashed border-brand bg-brand/10 text-sm font-medium">
@@ -438,55 +653,116 @@ export function Main() {
         {/* detail */}
         <section className={cx('min-w-0 flex-1 overflow-auto', !selected && 'hidden lg:block')}>
           {selected && idx.items[selected] ? (
-            <ItemDetail
-              key={selected}
-              id={selected}
-              onBack={() => setSelected(null)}
-              onExport={() => setDialog('export')}
-            />
+            <ViewTransition key={selected} enter="detail-in" exit="detail-out" default="none">
+              <div className="min-h-full bg-canvas">
+                <ItemDetail
+                  id={selected}
+                  onBack={() => select(null)}
+                  onExport={() => setDialog('export')}
+                />
+              </div>
+            </ViewTransition>
           ) : (
-            <div className="flex h-full items-center justify-center p-6 text-sm text-slate-500">
-              {t('selectSomething')}
+            <div className="flex h-full flex-col items-center justify-center p-6 text-sm text-muted">
+              <EmptyArt icon="key" />
+              <p className="mt-4">{t('selectSomething')}</p>
             </div>
           )}
         </section>
       </div>
-      {/* mobile bottom nav */}
+      {/* phone tab bar with a sliding pill */}
       <nav
-        className="flex border-t border-slate-200 md:hidden dark:border-slate-800"
         aria-label="bottom"
+        className={cx(
+          'relative grid grid-cols-4 border-t border-line bg-surface md:hidden',
+          selected && 'hidden',
+        )}
       >
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 left-0 w-1/4 transition-transform duration-(--dur-slow) ease-(--ease-spring)"
+          style={{ transform: `translateX(${tab * 100}%)` }}
+        >
+          <span className="absolute inset-x-4 inset-y-2 rounded-2xl bg-brand/15" />
+        </span>
         {(
           [
-            ['all', 'file', t('mobileItems')],
-            ['project', 'env', t('projects')],
+            ['items', 'grid', t('mobileItems')],
+            ['favorites', 'star', t('favorites')],
             ['search', 'search', t('search')],
             ['settings', 'gear', t('settings')],
           ] as const
-        ).map(([k, icon, label]) => (
+        ).map(([k, icon, label], i) => (
           <button
             key={k}
             type="button"
-            className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs"
+            aria-current={tab === i ? 'page' : undefined}
+            className={cx(
+              'relative flex min-h-16 flex-col items-center justify-center gap-0.5 text-xs font-medium',
+              tab === i ? 'text-brand-fg' : 'text-muted',
+            )}
             onClick={() => {
-              setSelected(null);
-              if (k === 'all') setView({ type: 'all' });
-              if (k === 'project') setDrawer(true);
-              if (k === 'search') searchRef.current?.focus();
+              if (k === 'items') {
+                setQuery('');
+                setView({ type: 'all' });
+              }
+              if (k === 'favorites') setView({ type: 'favorites' });
+              if (k === 'search') {
+                scroller.current?.scrollTo({ top: 0 });
+                phoneSearch.current?.focus();
+              }
               if (k === 'settings') setDialog('settings');
             }}
           >
-            <Icon name={icon} className="size-5" />
+            <Icon
+              name={icon}
+              className={cx('size-6', tab === i && icon === 'star' && 'fill-current')}
+            />
             {label}
           </button>
         ))}
       </nav>
+      {sortSheet && (
+        <Modal title={t('sortBy')} onClose={() => setSortSheet(false)}>
+          <div role="radiogroup" aria-label={t('sortBy')} className="-mx-2 flex flex-col">
+            {SORTS.map((k) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={sort === k}
+                className="flex min-h-12 items-center gap-3 rounded-xl px-3 text-left text-base active:bg-raised"
+                onClick={() => setSort(k)}
+              >
+                <span className="flex-1">{t(`sort_${k}`)}</span>
+                {sort === k && <Icon name="check" className="animate-pop size-5 text-brand-fg" />}
+              </button>
+            ))}
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-1 rounded-2xl bg-raised p-1">
+            {([false, true] as const).map((d) => (
+              <button
+                key={String(d)}
+                type="button"
+                aria-pressed={desc === d}
+                onClick={() => setDesc(d)}
+                className={cx(
+                  'pressable min-h-11 rounded-xl text-sm font-medium',
+                  desc === d ? 'bg-surface text-fg shadow' : 'text-muted',
+                )}
+              >
+                {d ? t('sortDesc') : t('sortAsc')}
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
       {(dialog === 'credential' || dialog === 'note' || dialog === 'env') && (
         <NewItemDialog
           kind={dialog}
           folderId={currentFolder}
           onClose={() => setDialog(null)}
-          onCreated={setSelected}
+          onCreated={select}
         />
       )}
       {dialog === 'settings' && <SettingsDialog onClose={() => setDialog(null)} />}
@@ -503,46 +779,150 @@ export function Main() {
   );
 }
 
+/** Phones: a floating + that opens upward over a scrim. Wide screens: a "New" dropdown. */
 function NewMenu({ onPick, onFolder }: { onPick: (k: ItemKind) => void; onFolder: () => void }) {
   const [open, setOpen] = useState(false);
+  useBackLayer(open, () => setOpen(false));
+  const entries = [
+    ...(['credential', 'env', 'note', 'file'] as const).map(
+      (k) =>
+        [
+          k === 'file' ? t('addFiles') : t(`kind_${k}`),
+          KIND_ICON[k],
+          KIND_TILE[k],
+          () => onPick(k),
+        ] as const,
+    ),
+    [t('addFolder'), 'folder', 'bg-raised text-muted', onFolder] as const,
+  ];
   return (
-    <div className="relative">
+    <div className="max-md:fixed max-md:right-4 max-md:bottom-[calc(env(safe-area-inset-bottom)+5rem)] max-md:z-30 md:relative">
+      {open && (
+        <div
+          aria-hidden
+          className="animate-fade-in fixed inset-0 bg-black/40 md:bg-transparent"
+          onClick={() => setOpen(false)}
+        />
+      )}
       <Button
         variant="primary"
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={t('newItem')}
         onClick={() => setOpen(!open)}
         data-testid="new"
+        className="relative max-md:size-14 max-md:rounded-2xl max-md:p-0 max-md:shadow-[0_14px_34px_-10px_var(--brand)]"
       >
-        <Icon name="plus" /> {t('newItem')}
+        <Icon
+          name="plus"
+          className={cx(
+            'transition-[rotate] duration-(--dur-base) ease-(--ease-spring) max-md:size-6',
+            open && 'max-md:rotate-45',
+          )}
+        />
+        <span className="max-md:hidden">{t('newItem')}</span>
       </Button>
       {open && (
         <div
           role="menu"
-          className="absolute top-10 left-0 z-20 w-48 rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900"
+          className="animate-pop-in absolute z-20 flex w-56 origin-bottom-right flex-col gap-0.5 rounded-2xl border border-line bg-surface p-1.5 shadow-2xl max-md:right-0 max-md:bottom-16 md:top-11 md:left-0 md:origin-top-left"
           onClick={() => setOpen(false)}
         >
-          {(['file', 'credential', 'note', 'env'] as const).map((k) => (
+          {entries.map(([label, icon, tile, run], i) => (
             <button
-              key={k}
+              key={label}
               role="menuitem"
               type="button"
-              className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800"
-              onClick={() => onPick(k)}
+              style={{ '--i': i } as CSSProperties}
+              className="rise flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left text-sm font-medium hover:bg-raised active:bg-raised md:min-h-9"
+              onClick={run}
             >
-              <Icon name={KIND_ICON[k]} /> {k === 'file' ? t('addFiles') : t(`kind_${k}`)}
+              <span
+                className={cx('grid size-8 place-items-center rounded-lg md:size-7', tile)}
+                aria-hidden
+              >
+                <Icon name={icon} />
+              </span>
+              {label}
             </button>
           ))}
-          <button
-            role="menuitem"
-            type="button"
-            className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800"
-            onClick={onFolder}
-          >
-            <Icon name="folder" /> {t('addFolder')}
-          </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Phones: side menu that slides in from the left; opens from the left edge too. */
+function Drawer({
+  open,
+  onOpen,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  useBackLayer(open, onClose);
+  // A touch that starts within EDGE px of the left edge and moves right opens it. (With Android
+  // gesture navigation the very edge belongs to the system Back gesture.)
+  useEffect(() => {
+    if (open) return;
+    let s: { x: number; y: number } | null = null;
+    const down = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' && e.clientX < EDGE && innerWidth < 768)
+        s = { x: e.clientX, y: e.clientY };
+    };
+    const move = (e: PointerEvent) => {
+      if (!s) return;
+      const dx = e.clientX - s.x;
+      if (Math.abs(e.clientY - s.y) > Math.abs(dx)) s = null;
+      else if (dx > 40) {
+        s = null;
+        onOpen();
+      }
+    };
+    const end = () => (s = null);
+    addEventListener('pointerdown', down);
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
+    return () => {
+      removeEventListener('pointerdown', down);
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', end);
+      removeEventListener('pointercancel', end);
+    };
+  }, [open, onOpen]);
+  const swipe = useRef<number | null>(null);
+  return (
+    <div className={cx('fixed inset-0 z-30 md:hidden', !open && 'pointer-events-none')}>
+      <div
+        aria-hidden
+        className={cx(
+          'absolute inset-0 bg-black/50 transition-opacity duration-(--dur-base)',
+          open ? 'opacity-100' : 'opacity-0',
+        )}
+        onClick={onClose}
+      />
+      <aside
+        inert={!open}
+        className={cx(
+          'absolute inset-y-0 left-0 w-[min(20rem,85vw)] touch-pan-y overflow-auto rounded-r-3xl border-r border-line bg-surface pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-2xl transition-[translate,visibility] duration-(--dur-slow) ease-(--ease-out)',
+          open ? 'visible translate-x-0' : 'invisible -translate-x-full',
+        )}
+        onPointerDown={(e) => (swipe.current = e.clientX)}
+        onPointerMove={(e) => {
+          if (swipe.current !== null && e.clientX - swipe.current < -60) {
+            swipe.current = null;
+            onClose();
+          }
+        }}
+        onPointerUp={() => (swipe.current = null)}
+      >
+        {children}
+      </aside>
     </div>
   );
 }
@@ -561,86 +941,302 @@ function subtitle(it: Item): string {
   }
 }
 
+/** Soft, static illustration: a tilted tile with an icon over a brand glow. */
+function EmptyArt({ icon }: { icon: string }) {
+  return (
+    <div aria-hidden className="relative grid size-32 place-items-center">
+      <div className="absolute inset-0 rounded-full bg-[radial-gradient(closest-side,var(--brand),transparent)] opacity-30" />
+      <div className="absolute top-4 right-2 size-10 rotate-12 rounded-2xl border border-line bg-raised" />
+      <div className="absolute bottom-5 left-2 size-7 -rotate-12 rounded-xl border border-line bg-raised" />
+      <div className="relative grid size-20 -rotate-6 place-items-center rounded-3xl border border-line bg-surface shadow-2xl">
+        <Icon name={icon} className="size-9 text-brand-fg" />
+      </div>
+    </div>
+  );
+}
+
+function Empty({ icon, text, children }: { icon: string; text: string; children?: ReactNode }) {
+  return (
+    <div className="rise flex flex-col items-center px-8 pt-8 pb-6 text-center">
+      <EmptyArt icon={icon} />
+      <p className="mt-4 max-w-xs text-sm text-muted">{text}</p>
+      {children}
+    </div>
+  );
+}
+
 function ItemList({
+  scroller,
   items,
   selected,
   onSelect,
+  header,
   empty,
+  swipe,
+  onTrash,
+  onFavorite,
 }: {
+  scroller: RefObject<HTMLDivElement | null>;
   items: Item[];
   selected: Id | null;
   onSelect: (id: Id) => void;
-  empty: string;
+  header: ReactNode;
+  empty: ReactNode;
+  swipe: boolean;
+  onTrash: (id: Id) => void;
+  onFavorite: (id: Id) => void;
 }) {
-  const parent = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLDivElement>(null);
+  const [margin, setMargin] = useState(0);
+  const [openRow, setOpenRow] = useState<{ id: Id; side: Side } | null>(null);
+  // rows of a freshly shown list rise in one after another; rows scrolled into view later do not
+  const [fresh, setFresh] = useState(true);
+  useEffect(() => {
+    const tm = setTimeout(() => setFresh(false), 800);
+    return () => clearTimeout(tm);
+  }, []);
+  useEffect(() => {
+    const el = head.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setMargin(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const rowH = matchMedia('(min-width: 768px)').matches ? 56 : 72;
   const v = useVirtualizer({
     count: items.length,
-    getScrollElement: () => parent.current,
-    estimateSize: () => 56,
-    overscan: 10,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => rowH,
+    overscan: 8,
+    scrollMargin: margin,
   });
-  if (!items.length) return <div className="p-6 text-center text-sm text-slate-500">{empty}</div>;
   const now = Date.now();
   return (
     <div
-      ref={parent}
-      className="min-h-0 flex-1 overflow-auto"
-      role="listbox"
-      aria-label="items"
-      data-testid="item-list"
+      ref={scroller}
+      className="list-scroll relative min-h-0 flex-1 touch-pan-y overflow-auto overscroll-contain"
+      onScroll={() => openRow && setOpenRow(null)}
     >
-      <div style={{ height: v.getTotalSize(), position: 'relative' }}>
-        {v.getVirtualItems().map((row) => {
-          const it = items[row.index]!;
-          const exp = it.expiresAt && it.expiresAt < now + 14 * DAY;
-          return (
-            <div
-              key={it.id}
-              role="option"
-              aria-selected={selected === it.id}
-              tabIndex={0}
-              draggable
-              onDragStart={(e) => e.dataTransfer.setData('text/x-vault-item', it.id)}
-              onClick={() => onSelect(it.id)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') onSelect(it.id);
-                if (e.key === 'ArrowDown')
-                  (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
-                if (e.key === 'ArrowUp')
-                  (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
-              }}
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                right: 0,
-                height: row.size,
-                transform: `translateY(${row.start}px)`,
-              }}
-              className={cx(
-                'flex cursor-pointer items-center gap-3 border-b border-slate-100 px-3 dark:border-slate-900',
-                selected === it.id ? 'bg-brand/10' : 'hover:bg-slate-50 dark:hover:bg-slate-900',
-              )}
+      <div ref={head}>{header}</div>
+      {!items.length ? (
+        empty
+      ) : (
+        <div
+          role="listbox"
+          aria-label="items"
+          data-testid="item-list"
+          className="relative"
+          style={{ height: v.getTotalSize() }}
+        >
+          {v.getVirtualItems().map((row) => {
+            const it = items[row.index]!;
+            return (
+              <Row
+                key={it.id}
+                it={it}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: row.size,
+                  transform: `translateY(${row.start - margin}px)`,
+                }}
+                rise={fresh ? Math.min(row.index, 12) : null}
+                expiring={!!it.expiresAt && it.expiresAt < now + 14 * DAY}
+                selected={selected === it.id}
+                onSelect={onSelect}
+                swipe={swipe}
+                open={openRow?.id === it.id ? openRow.side : null}
+                setOpen={(side) => setOpenRow(side ? { id: it.id, side } : null)}
+                onTrash={onTrash}
+                onFavorite={onFavorite}
+              />
+            );
+          })}
+        </div>
+      )}
+      {/* room to scroll the last row clear of the + button */}
+      <div className="h-24 md:hidden" />
+    </div>
+  );
+}
+
+type Side = 'fav' | 'trash';
+
+/**
+ * One row. Touch: swipe right shows Favorite, swipe left shows Trash. Past the threshold the
+ * button is revealed (never acted on directly); a tap on it acts.
+ */
+function Row({
+  it,
+  style,
+  rise,
+  expiring,
+  selected,
+  onSelect,
+  swipe,
+  open,
+  setOpen,
+  onTrash,
+  onFavorite,
+}: {
+  it: Item;
+  style: CSSProperties;
+  rise: number | null;
+  expiring: boolean;
+  selected: boolean;
+  onSelect: (id: Id) => void;
+  swipe: boolean;
+  open: Side | null;
+  setOpen: (s: Side | null) => void;
+  onTrash: (id: Id) => void;
+  onFavorite: (id: Id) => void;
+}) {
+  const inner = useRef<HTMLDivElement>(null);
+  const g = useRef<{ x: number; y: number; on: boolean; past: boolean } | null>(null);
+  const swiped = useRef(false);
+  const base = open === 'fav' ? REVEAL : open === 'trash' ? -REVEAL : 0;
+  const place = (x: number, animate: boolean) => {
+    const el = inner.current;
+    if (!el) return;
+    el.style.transition = animate ? 'transform var(--dur-base) var(--ease-spring)' : 'none';
+    el.style.transform = x ? `translateX(${x}px)` : '';
+  };
+  useEffect(() => place(base, true), [base]);
+
+  const down = (e: ReactPointerEvent) => {
+    swiped.current = false;
+    if (swipe && e.pointerType === 'touch' && e.clientX >= EDGE)
+      g.current = { x: e.clientX, y: e.clientY, on: false, past: false };
+  };
+  const move = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const s = g.current;
+    if (!s) return;
+    const dx = e.clientX - s.x;
+    const dy = e.clientY - s.y;
+    if (!s.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) return void (g.current = null);
+      if (Math.abs(dx) < 10) return;
+      s.on = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    let x = base + dx;
+    // rubber band past the button width
+    if (Math.abs(x) > REVEAL) x = Math.sign(x) * (REVEAL + (Math.abs(x) - REVEAL) * 0.3);
+    const past = Math.abs(x) > REVEAL * 0.6;
+    if (past !== s.past) {
+      s.past = past;
+      if (past) haptic('light');
+    }
+    place(x, false);
+  };
+  const up = (e: ReactPointerEvent) => {
+    const s = g.current;
+    g.current = null;
+    if (!s?.on) return;
+    swiped.current = true;
+    const x = base + e.clientX - s.x;
+    const next: Side | null = x > REVEAL * 0.6 ? 'fav' : x < -REVEAL * 0.6 ? 'trash' : null;
+    if (next === open) place(base, true);
+    else setOpen(next);
+  };
+  const cancel = () => {
+    if (g.current?.on) place(base, true);
+    g.current = null;
+  };
+
+  const kind = it.data.kind;
+  return (
+    <div style={style} className="overflow-hidden">
+      <div
+        className={cx('relative h-full', rise !== null && 'rise')}
+        style={rise !== null ? ({ '--i': rise } as CSSProperties) : undefined}
+      >
+        {swipe && (
+          <div className="absolute inset-x-0 inset-y-px flex" aria-hidden={!open}>
+            <button
+              type="button"
+              tabIndex={open === 'fav' ? 0 : -1}
+              aria-label={t('favorite')}
+              className="flex flex-1 items-center bg-warn pl-7 text-white"
+              onClick={() => (setOpen(null), onFavorite(it.id))}
             >
-              <Icon name={KIND_ICON[it.data.kind]} className="size-5 text-slate-500" />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1 truncate text-sm font-medium">
-                  {it.favorite && <Icon name="star" className="size-3 text-warn" />}
-                  {it.title}
-                  {exp && (
-                    <span className="rounded bg-warn/15 px-1 text-[10px] text-warn">
-                      {t('expiresAt')}
-                    </span>
-                  )}
-                </div>
-                <div className="truncate text-xs text-slate-500">{subtitle(it)}</div>
-              </div>
-              <div className="hidden text-[11px] text-slate-400 xl:block">
-                {fmtDate(it.updatedAt).split(',')[0]}
-              </div>
+              <Icon name="star" className={cx('size-6', !it.favorite && 'fill-current')} />
+            </button>
+            <button
+              type="button"
+              tabIndex={open === 'trash' ? 0 : -1}
+              aria-label={t('moveToTrash')}
+              className="flex flex-1 items-center justify-end bg-danger pr-7 text-white"
+              onClick={() => (setOpen(null), onTrash(it.id))}
+            >
+              <Icon name="trash" className="size-6" />
+            </button>
+          </div>
+        )}
+        <div
+          ref={inner}
+          role="option"
+          aria-selected={selected}
+          tabIndex={0}
+          draggable={!swipe}
+          onDragStart={(e) => e.dataTransfer.setData('text/x-vault-item', it.id)}
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={cancel}
+          onClick={() => {
+            if (swiped.current) return void (swiped.current = false);
+            if (open) return setOpen(null);
+            onSelect(it.id);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') onSelect(it.id);
+            const slot = e.currentTarget.parentElement?.parentElement;
+            const to =
+              e.key === 'ArrowDown'
+                ? slot?.nextElementSibling
+                : e.key === 'ArrowUp'
+                  ? slot?.previousElementSibling
+                  : null;
+            to?.querySelector<HTMLElement>('[role=option]')?.focus();
+          }}
+          className={cx(
+            'group relative flex h-full cursor-pointer items-center gap-3 px-4 select-none active:bg-raised md:px-3',
+            selected
+              ? 'bg-[color-mix(in_oklab,var(--brand)_14%,var(--canvas))]'
+              : 'bg-canvas hover:bg-raised',
+          )}
+        >
+          <span
+            aria-hidden
+            className={cx(
+              'grid size-11 shrink-0 place-items-center rounded-2xl transition-[scale] group-active:scale-90 md:size-9 md:rounded-xl',
+              KIND_TILE[kind],
+            )}
+          >
+            <Icon name={KIND_ICON[kind]} className="size-5 md:size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-base font-medium md:text-sm">
+              <span className="truncate">{it.title}</span>
+              {it.favorite && (
+                <Icon name="star" className="size-3.5 shrink-0 fill-current text-warn" />
+              )}
+              {expiring && (
+                <span className="shrink-0 rounded-full bg-warn/15 px-1.5 text-[10px] font-semibold text-warn">
+                  {t('expiresAt')}
+                </span>
+              )}
             </div>
-          );
-        })}
+            <div className="truncate text-sm text-muted md:text-xs">{subtitle(it)}</div>
+          </div>
+          <div className="hidden text-[11px] text-muted xl:block">
+            {fmtDate(it.updatedAt).split(',')[0]}
+          </div>
+          <Icon name="chevron" className="text-muted/60 lg:hidden" />
+        </div>
       </div>
     </div>
   );
@@ -652,7 +1248,7 @@ function Breadcrumbs({ id, onPick }: { id: Id; onPick: (id: Id | null) => void }
   return (
     <nav
       aria-label="breadcrumbs"
-      className="flex flex-wrap items-center gap-1 px-3 py-1 text-xs text-slate-500"
+      className="flex flex-wrap items-center gap-1 py-2 text-sm text-muted md:px-3 md:py-1 md:text-xs"
     >
       <button type="button" className="hover:underline" onClick={() => onPick(null)}>
         {t('all')}
@@ -725,12 +1321,12 @@ function Sidebar({
       onClick={() => setView(v)}
       aria-current={is(v) ? 'page' : undefined}
       className={cx(
-        'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm',
-        is(v) ? 'bg-brand/10 font-medium text-brand' : 'hover:bg-slate-100 dark:hover:bg-slate-800',
+        'flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-base md:min-h-8 md:gap-2 md:rounded-lg md:px-2 md:text-sm',
+        is(v) ? 'bg-brand/15 font-medium text-brand-fg' : 'hover:bg-raised active:bg-raised',
       )}
       {...rest}
     >
-      <Icon name={icon} /> <span className="truncate">{label}</span>
+      <Icon name={icon} className="size-5 md:size-4" /> <span className="truncate">{label}</span>
     </button>
   );
 
@@ -771,9 +1367,13 @@ function Sidebar({
   };
 
   return (
-    <nav className="flex flex-col gap-4 p-2" aria-label="sidebar">
-      <div className="flex items-center gap-2 px-2 pt-2 md:hidden">
-        <Logo size={24} /> <span className="font-semibold">{branding.appName}</span>
+    <nav className="flex flex-col gap-4 p-3 md:p-2" aria-label="sidebar">
+      <div className="flex items-center gap-3 px-2 pt-3 pb-1 md:hidden">
+        <Logo size={36} />
+        <div className="min-w-0">
+          <div className="font-semibold">{branding.appName}</div>
+          <div className="truncate text-sm text-muted">{idx.name}</div>
+        </div>
       </div>
       <div>
         <div {...drop(null)}>
@@ -783,27 +1383,33 @@ function Sidebar({
         <Row v={{ type: 'expiring' }} icon="clock" label={t('expiring')} />
       </div>
       <div>
-        <h3 className="px-2 text-xs font-semibold text-slate-500 uppercase">{t('types')}</h3>
+        <h3 className="mb-1 px-3 text-xs font-semibold tracking-wide text-muted uppercase md:px-2">
+          {t('types')}
+        </h3>
         {(['credential', 'env', 'note', 'file'] as const).map((k) => (
           <Row key={k} v={{ type: 'kind', id: k }} icon={KIND_ICON[k]} label={t(`kind_${k}`)} />
         ))}
       </div>
       {projects.length > 0 && (
         <div>
-          <h3 className="px-2 text-xs font-semibold text-slate-500 uppercase">{t('projects')}</h3>
+          <h3 className="mb-1 px-3 text-xs font-semibold tracking-wide text-muted uppercase md:px-2">
+            {t('projects')}
+          </h3>
           {projects.map((p) => (
             <Row key={p} v={{ type: 'project', id: p }} icon="env" label={p} />
           ))}
         </div>
       )}
       <div>
-        <div className="flex items-center justify-between px-2">
-          <h3 className="text-xs font-semibold text-slate-500 uppercase">{t('folders')}</h3>
+        <div className="flex items-center justify-between pl-3 md:px-2">
+          <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">
+            {t('folders')}
+          </h3>
           <Button
             variant="ghost"
             aria-label={t('newFolder')}
             onClick={onNewFolder}
-            className="min-h-6 px-1"
+            className="min-w-12 px-1 md:min-h-6 md:min-w-0"
           >
             <Icon name="plus" />
           </Button>
@@ -816,7 +1422,9 @@ function Sidebar({
       </div>
       {tags.length > 0 && (
         <div>
-          <h3 className="px-2 text-xs font-semibold text-slate-500 uppercase">{t('tags')}</h3>
+          <h3 className="mb-1 px-3 text-xs font-semibold tracking-wide text-muted uppercase md:px-2">
+            {t('tags')}
+          </h3>
           {tags.map((tg) => (
             <Row key={tg} v={{ type: 'tag', id: tg }} icon="tag" label={tg} />
           ))}
@@ -825,17 +1433,33 @@ function Sidebar({
       <div>
         <Row v={{ type: 'trash' }} icon="trash" label={t('trash')} />
       </div>
-      <div className="flex flex-col gap-1 border-t border-slate-200 pt-2 dark:border-slate-800">
-        <Button variant="ghost" className="justify-start" onClick={() => openDialog('export')}>
+      <div className="flex flex-col gap-1 border-t border-line pt-2">
+        <Button
+          variant="ghost"
+          className="justify-start gap-3 md:gap-1.5"
+          onClick={() => openDialog('export')}
+        >
           <Icon name="download" /> {t('exportTitle')}
         </Button>
-        <Button variant="ghost" className="justify-start" onClick={() => openDialog('import')}>
+        <Button
+          variant="ghost"
+          className="justify-start gap-3 md:gap-1.5"
+          onClick={() => openDialog('import')}
+        >
           <Icon name="upload" /> {t('importTitle')}
         </Button>
-        <Button variant="ghost" className="justify-start" onClick={() => openDialog('verify')}>
+        <Button
+          variant="ghost"
+          className="justify-start gap-3 md:gap-1.5"
+          onClick={() => openDialog('verify')}
+        >
           <Icon name="shield" /> {t('verifyBackup')}
         </Button>
-        <Button variant="ghost" className="justify-start" onClick={() => openDialog('generator')}>
+        <Button
+          variant="ghost"
+          className="justify-start gap-3 md:gap-1.5"
+          onClick={() => openDialog('generator')}
+        >
           <Icon name="key" /> {t('generator')}
         </Button>
       </div>
@@ -851,7 +1475,7 @@ function FolderMenu({ f, onTrash }: { f: Folder; onTrash: () => void }) {
       <Button
         variant="ghost"
         aria-label={`${t('rename')} ${f.name}`}
-        className="min-h-6 px-1 opacity-0 group-hover:opacity-100 focus:opacity-100"
+        className="min-w-11 px-1 opacity-0 group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100 md:min-h-6 md:min-w-0"
         onClick={() => setRename(f.name)}
       >
         ✎
@@ -859,7 +1483,7 @@ function FolderMenu({ f, onTrash }: { f: Folder; onTrash: () => void }) {
       <Button
         variant="ghost"
         aria-label={`${t('delete')} ${f.name}`}
-        className="min-h-6 px-1 opacity-0 group-hover:opacity-100 focus:opacity-100"
+        className="min-w-11 px-1 opacity-0 group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100 md:min-h-6 md:min-w-0"
         onClick={onTrash}
       >
         <Icon name="trash" />

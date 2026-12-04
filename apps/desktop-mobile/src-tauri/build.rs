@@ -35,5 +35,8 @@ fn vault_app_commands() -> &'static [&'static str] {
         "bio_store",
         "bio_load",
         "bio_remove",
+        "system_ui",
+        "clip_copy",
+        "clip_clear",
     ]
 }

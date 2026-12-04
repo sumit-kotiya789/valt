@@ -14,7 +14,8 @@
     "build:android": "node scripts/sync-branding.mjs && node scripts/android-setup.mjs && tauri android build --apk",
     "build:android:debug": "node scripts/sync-branding.mjs && node scripts/android-setup.mjs && tauri android build --apk --debug",
     "test:e2e": "playwright test",
-    "android:setup": "node scripts/sync-branding.mjs && node scripts/android-setup.mjs"
+    "android:setup": "node scripts/sync-branding.mjs && node scripts/android-setup.mjs",
+    "android:dev": "node scripts/sync-branding.mjs && node scripts/android-setup.mjs && adb reverse tcp:1420 tcp:1420 && tauri android dev --host 127.0.0.1"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

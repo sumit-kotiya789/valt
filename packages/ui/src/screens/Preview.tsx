@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { collect, parseCsv, parseEnv, type FileData, type Item } from '@vault/core';
 import { t } from '../i18n.ts';
 import { useApp } from '../state.tsx';
-import { Button, Icon, Spinner, cx, fmtSize } from '../ui.tsx';
+import { Button, Icon, Skeleton, Spinner, cx, fmtSize } from '../ui.tsx';
 import { Secret } from './ItemDetail.tsx';
 
 const MAX_AUTO = 30 * 1024 * 1024;
@@ -194,7 +194,7 @@ function Table({ rows }: { rows: string[][] }) {
   return (
     <div
       ref={ref}
-      className="max-h-[60vh] overflow-auto rounded border border-slate-200 dark:border-slate-800"
+      className="max-h-[60vh] overflow-auto rounded border border-line"
       data-testid="table-preview"
     >
       <div style={{ height: v.getTotalSize(), position: 'relative', minWidth: cols * 140 }}>
@@ -207,7 +207,7 @@ function Table({ rows }: { rows: string[][] }) {
             {Array.from({ length: cols }, (_, c) => (
               <div
                 key={c}
-                className="w-[140px] shrink-0 truncate border-r border-b border-slate-100 px-2 py-1 dark:border-slate-800"
+                className="w-[140px] shrink-0 truncate border-r border-b border-line px-2 py-1"
                 title={rows[r.index]![c]}
               >
                 {rows[r.index]![c]}
@@ -406,7 +406,7 @@ export function Preview({ item }: { item: Item }) {
   );
 
   let body: ReactNode;
-  if (!kind) body = <p className="text-sm text-slate-500">{t('noPreview')}</p>;
+  if (!kind) body = <p className="text-sm text-muted">{t('noPreview')}</p>;
   else if (!want)
     body = (
       <div className="flex items-center gap-2 text-sm">
@@ -415,7 +415,14 @@ export function Preview({ item }: { item: Item }) {
       </div>
     );
   else if (err) body = <p className="text-sm text-danger">{t('err_CORRUPT_BLOB')}</p>;
-  else if (!bytes) body = <Spinner />;
+  else if (!bytes)
+    body = (
+      <div role="status" aria-label={t('preview')} className="flex flex-col gap-3">
+        <Skeleton className="h-5 w-2/3" />
+        <Skeleton className="h-5 w-1/2" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    );
   else if (kind === 'image') body = <ImageView bytes={bytes} mime={d.mime} />;
   else if (kind === 'pdf') body = <Pdf bytes={bytes} />;
   else if (kind === 'sheet') body = <Sheet bytes={bytes} />;
@@ -430,7 +437,7 @@ export function Preview({ item }: { item: Item }) {
       <table className="w-full text-sm" data-testid="env-table">
         <tbody>
           {parseEnv(text).map((v, i) => (
-            <tr key={i} className="border-t border-slate-100 dark:border-slate-800">
+            <tr key={i} className="border-t border-line">
               <td className="mono py-1 pr-2">{v.key}</td>
               <td>
                 <Secret value={v.value} label={v.key} />
@@ -450,7 +457,7 @@ export function Preview({ item }: { item: Item }) {
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Icon name="file" />
         <span className="truncate font-medium">{d.name}</span>
-        <span className="text-slate-500">
+        <span className="text-muted">
           {d.mime} · {fmtSize(d.size)}
         </span>
         <span className="ml-auto flex gap-2">

@@ -158,3 +158,31 @@ pub fn move_across<R: Runtime>(app: &AppHandle<R>, from: Target, to: Target) -> 
         (Target::Doc(_), Target::Doc(_)) => Err("unsupported rename".into()),
     }
 }
+
+/// Bar icon colour for the in-app theme; returns whether OS animations are on.
+pub fn system_ui<R: Runtime>(app: &AppHandle<R>, light: bool) -> Res<bool> {
+    let v: Value = run(app, "systemUi", json!({ "light": light }))?;
+    Ok(v.value)
+}
+
+/// Copies a secret natively (hidden from the clipboard preview) and clears it after
+/// `clear_after_ms`, even if the app is frozen in the background.
+pub fn clip_copy<R: Runtime>(
+    app: &AppHandle<R>,
+    text: &str,
+    clear_after_ms: u64,
+    note: &str,
+    channel: &str,
+) -> Res<()> {
+    run::<_, serde_json::Value>(
+        app,
+        "clipCopy",
+        json!({ "text": text, "clearAfterMs": clear_after_ms, "note": note, "channel": channel }),
+    )
+    .map(|_| ())
+}
+
+/// Clears the clipboard now if it still holds our clip, and cancels the pending clear.
+pub fn clip_clear<R: Runtime>(app: &AppHandle<R>) -> Res<()> {
+    run::<_, serde_json::Value>(app, "clipClear", json!({})).map(|_| ())
+}

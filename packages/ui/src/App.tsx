@@ -3,13 +3,24 @@ import { branding } from '../../../branding.config.ts';
 import type { Platform } from './platform.ts';
 import { AppProvider, useApp } from './state.tsx';
 import { Main } from './screens/Main.tsx';
-import { StartScreen, Unlock } from './screens/Start.tsx';
+import { Screen, StartScreen, Unlock } from './screens/Start.tsx';
 
 function Router() {
   const { session, locked } = useApp();
+  // Each screen is a <Screen> (a keyed ViewTransition): the old one exits, the new one enters.
+  // StartScreen wraps its own sub-screens, so these are never nested.
   if (!session) return <StartScreen />;
-  if (locked || session.vault.locked || session.vault.needsNewPassword) return <Unlock />;
-  return <Main />;
+  if (locked || session.vault.locked || session.vault.needsNewPassword)
+    return (
+      <Screen key="unlock">
+        <Unlock />
+      </Screen>
+    );
+  return (
+    <Screen key="main">
+      <Main />
+    </Screen>
+  );
 }
 
 export function App({ platform }: { platform: Platform }) {

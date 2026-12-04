@@ -31,6 +31,9 @@
     "allow-bio-enabled",
     "allow-bio-store",
     "allow-bio-load",
-    "allow-bio-remove"
+    "allow-bio-remove",
+    "allow-system-ui",
+    "allow-clip-copy",
+    "allow-clip-clear"
   ]
 }

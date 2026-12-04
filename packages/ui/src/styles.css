@@ -6,17 +6,155 @@
 @theme inline {
   --color-brand: var(--brand);
   --color-brand-hover: var(--brand-hover);
+  --color-brand-fg: var(--brand-fg);
   --color-danger: var(--danger);
   --color-warn: var(--warn);
   --color-ok: var(--ok);
+  /* surfaces: page < card < control */
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
 }
 
+/* Motion tokens. Every animation and transition uses these; reduced motion zeroes them. */
+@theme {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* critically damped spring with a small overshoot */
+  --ease-spring: linear(
+    0,
+    0.03 1.6%,
+    0.13 3.5%,
+    0.5 9.3%,
+    0.79 14.6%,
+    0.94 19.3%,
+    1.03 24.6%,
+    1.06 29.1%,
+    1.05 34.6%,
+    1.01 44.8%,
+    0.995 56%,
+    1
+  );
+  --default-transition-duration: var(--dur-fast);
+  --default-transition-timing-function: var(--ease-out);
+  --animate-rise: rise var(--dur-slow) var(--ease-out) backwards;
+  --animate-shake: shake var(--dur-slow) var(--ease-out);
+  --animate-toast-in: toast-in var(--dur-slow) var(--ease-spring) backwards;
+  --animate-toast-out: toast-out var(--dur-base) var(--ease-out) forwards;
+  --animate-fade-in: fade-in var(--dur-base) var(--ease-out) backwards;
+  --animate-fade-out: fade-out var(--dur-base) var(--ease-out) forwards;
+  --animate-sheet-in: sheet-in var(--dur-slow) var(--ease-spring) backwards;
+  --animate-sheet-out: sheet-out var(--dur-base) var(--ease-out) forwards;
+  --animate-page-in: page-in var(--dur-slow) var(--ease-out) backwards;
+  --animate-page-out: page-out var(--dur-base) var(--ease-out) forwards;
+  --animate-pop-in: pop-in var(--dur-base) var(--ease-spring) backwards;
+  --animate-pop-out: pop-out var(--dur-fast) var(--ease-out) forwards;
+  --animate-pop: pop var(--dur-slow) var(--ease-spring) backwards;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+  @keyframes shake {
+    0%,
+    100% {
+      transform: none;
+    }
+    20%,
+    60% {
+      transform: translateX(-8px);
+    }
+    40%,
+    80% {
+      transform: translateX(8px);
+    }
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(16px) scale(0.96);
+    }
+  }
+  @keyframes toast-out {
+    to {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes sheet-out {
+    to {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes page-in {
+    from {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes page-out {
+    to {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+  @keyframes pop-out {
+    to {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: scale(0.4);
+    }
+  }
+}
+
+/* Type: text-xs 12 / sm 14 / base 16 / xl 20 / 3xl 30. Radius: controls rounded-xl (12),
+   cards rounded-2xl (16), sheets and hero marks rounded-3xl (24). Spacing: Tailwind's 4px grid. */
 :root {
+  --dur-fast: 150ms;
+  --dur-base: 250ms;
+  --dur-slow: 350ms;
+  --stagger: 40ms;
   --brand: #4f46e5;
   --brand-hover: #4338ca;
+  --brand-fg: var(--brand);
   --danger: #dc2626;
   --warn: #d97706;
   --ok: #16a34a;
+  --canvas: #f5f6fa;
+  --surface: #ffffff;
+  --raised: #eceef4;
+  --line: rgb(15 23 42 / 0.1);
+  --fg: #0b1020;
+  --muted: #5b6478;
+  --glow: 0.22;
   font-family:
     system-ui,
     -apple-system,
@@ -24,6 +162,57 @@
     Roboto,
     sans-serif;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Dark premium: near-black (AMOLED friendly) with a faint blue/violet glow. */
+.dark {
+  color-scheme: dark;
+  --brand-fg: color-mix(in oklab, var(--brand) 60%, white);
+  --canvas: #050509;
+  --surface: #0e0e15;
+  --raised: #17171f;
+  --line: rgb(255 255 255 / 0.08);
+  --fg: #f2f3f8;
+  --muted: #9298ad;
+  --glow: 0.4;
+}
+
+/* Animations off: OS "reduce motion" (Android "Remove animations" via .no-motion). */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+    --stagger: 0ms;
+  }
+}
+.no-motion {
+  --dur-fast: 0ms;
+  --dur-base: 0ms;
+  --dur-slow: 0ms;
+  --stagger: 0ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin),
+  *::before,
+  *::after,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0ms !important;
+  }
+}
+.no-motion *:not(.animate-spin),
+.no-motion *::before,
+.no-motion *::after,
+.no-motion::view-transition-group(*),
+.no-motion::view-transition-old(*),
+.no-motion::view-transition-new(*) {
+  animation-duration: 0ms !important;
+  animation-delay: 0ms !important;
+  transition-duration: 0ms !important;
 }
 
 html,
@@ -40,7 +229,143 @@ body,
 }
 
 body {
-  @apply bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100;
+  @apply bg-canvas text-fg antialiased;
+}
+
+/* Tap feedback: a quick press-in on transform only. */
+@utility pressable {
+  transition-property: transform, translate, scale, rotate, opacity;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: var(--ease-out);
+  user-select: none;
+  &:active:not(:disabled) {
+    scale: 0.97;
+  }
+}
+
+/* Staggered entrance: set --i on each child. */
+@utility rise {
+  animation: var(--animate-rise);
+  animation-delay: calc(var(--i, 0) * var(--stagger));
+}
+
+/* Static brand glow behind a screen (never animated: cheap on slow phones). */
+@utility aurora {
+  position: relative;
+  isolation: isolate;
+  &::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: var(--glow);
+    background:
+      radial-gradient(70% 45% at 10% -5%, var(--brand), transparent 70%),
+      radial-gradient(60% 40% at 100% 5%, #8b5cf6, transparent 70%);
+  }
+}
+
+/* Loading placeholder: a light sweep across (transform only). */
+@utility shimmer {
+  position: relative;
+  overflow: hidden;
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklab, var(--fg) 9%, transparent),
+      transparent
+    );
+    animation: shimmer 1.4s var(--ease-out) infinite;
+  }
+}
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Phone list header: the large title scrolls away and the small one in the top bar fades in,
+   driven by the list's scroll position (no JS). Browsers without scroll timelines show the
+   small title all the time. */
+.list-scroll {
+  scroll-timeline: --list y;
+}
+.with-list-timeline {
+  timeline-scope: --list;
+}
+@supports (animation-timeline: scroll()) {
+  /* hidden while the list cannot scroll (inactive timeline): the large title is in view */
+  .collapse-title {
+    opacity: 0;
+    animation: collapse-title linear both;
+    animation-timeline: --list;
+    animation-range: 40px 72px;
+  }
+}
+@keyframes collapse-title {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Screen changes (React <ViewTransition>): old screen fades back, new one rises in. */
+::view-transition-group(*) {
+  animation-duration: var(--dur-slow);
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-old(.screen-out) {
+  animation: screen-out var(--dur-base) var(--ease-out) both;
+}
+::view-transition-new(.screen-in) {
+  animation: screen-in var(--dur-slow) var(--ease-out) both;
+}
+@keyframes screen-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.99);
+  }
+}
+
+/* Phones: an item's detail slides in from the right over the list and back out. Side by side
+   on wide screens, so no slide there. */
+@media (max-width: 1023px) {
+  ::view-transition-new(.detail-in) {
+    animation: slide-in var(--dur-slow) var(--ease-out) both;
+  }
+  ::view-transition-old(.detail-out) {
+    animation: slide-out var(--dur-base) var(--ease-out) both;
+  }
+}
+@media (min-width: 1024px) {
+  ::view-transition-group(.detail-in),
+  ::view-transition-group(.detail-out) {
+    animation: none;
+  }
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes slide-out {
+  to {
+    transform: translateX(100%);
+  }
 }
 
 :focus-visible {
@@ -71,17 +396,17 @@ body {
   @apply list-decimal pl-6 my-2;
 }
 .prose-preview code {
-  @apply mono rounded bg-slate-100 px-1 dark:bg-slate-800;
+  @apply mono rounded bg-raised px-1;
 }
 .prose-preview pre {
-  @apply mono overflow-auto rounded bg-slate-100 p-3 dark:bg-slate-800;
+  @apply mono overflow-auto rounded bg-raised p-3;
 }
 .prose-preview table {
   @apply border-collapse;
 }
 .prose-preview td,
 .prose-preview th {
-  @apply border border-slate-300 px-2 py-1 dark:border-slate-700;
+  @apply border border-line px-2 py-1;
 }
 .prose-preview img {
   max-width: 100%;
