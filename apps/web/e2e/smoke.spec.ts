@@ -116,6 +116,37 @@ test('create, add file, env reveal/mask, lock/unlock, export/import, auto-lock',
   expect(off).toEqual([]);
 });
 
+test('wallet: address in clear, recovery phrase masked, reveal shows numbered words', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await createVault(page);
+  await page.getByTestId('new').click();
+  await page.getByRole('menuitem', { name: 'Wallet' }).click();
+  const dlg = page.getByRole('dialog', { name: 'New wallet' });
+  await dlg.getByLabel('Label').fill('Cold ETH');
+  await dlg.getByLabel('Network').fill('Ethereum');
+  await dlg.getByLabel('Public key / address').fill('0x52908400098527886E0F7030069857D2E4169EE7');
+  const seed = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+  await dlg.getByLabel('Recovery phrase').fill(`  ${seed.replace(/ (wave|legal)/g, '\n$1')} `);
+  await dlg.getByLabel('Private key').fill('4c0883a69102937d6231471b5dbb6204fe512961');
+  await dlg.getByRole('button', { name: 'Save', exact: true }).click();
+
+  await expect(page.getByTestId('wallet-address')).toHaveText(
+    '0x52908400098527886E0F7030069857D2E4169EE7',
+  );
+  await expect(
+    page.getByRole('option', { name: /Cold ETH.*Ethereum · 0x529084…169EE7/ }),
+  ).toBeVisible();
+  await expect(page.getByText('sausage')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reveal Recovery phrase' }).click();
+  const words = page.getByTestId('seed-words').getByRole('listitem');
+  await expect(words).toHaveCount(12);
+  await expect(words.nth(5)).toHaveText('6sausage');
+  await page.clock.runFor(11_000);
+  await expect(page.getByTestId('seed-words')).toHaveCount(0);
+});
+
 test('verify backup reports pass, wrong password reports error @mobile', async ({ page }) => {
   await page.goto('/?nofsa');
   await page.getByRole('button', { name: 'Create new vault' }).click();

@@ -1,5 +1,5 @@
 /** Detail/editor for one item, plus version history and diff. */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   collect,
   diffLines,
@@ -14,7 +14,9 @@ import {
   type ItemData,
   type ItemKind,
   type Version,
+  type WalletData,
 } from '@vault/core';
+import { brandOf, BrandTile } from '../brands.tsx';
 import { t } from '../i18n.ts';
 import { streamChunks } from '../platform.ts';
 import { useApp } from '../state.tsx';
@@ -33,7 +35,7 @@ import {
   haptic,
   inputCls,
 } from '../ui.tsx';
-import { GeneratorDialog } from './Dialogs.tsx';
+import { GeneratorDialog, tidyWallet, WalletFields } from './Dialogs.tsx';
 import { Markdown, Preview } from './Preview.tsx';
 
 export const KIND_ICON: Record<ItemKind, string> = {
@@ -41,6 +43,7 @@ export const KIND_ICON: Record<ItemKind, string> = {
   credential: 'key',
   note: 'note',
   env: 'env',
+  wallet: 'wallet',
 };
 /** Each item type has its own tint, used for its icon tile everywhere. */
 export const KIND_TILE: Record<ItemKind, string> = {
@@ -48,7 +51,30 @@ export const KIND_TILE: Record<ItemKind, string> = {
   env: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
   note: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
   file: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
+  wallet: 'bg-orange-500/15 text-orange-600 dark:text-orange-400',
 };
+
+/** An item's tile: its brand's mark when one matches (logins, wallets), else its type icon. */
+export function ItemTile({
+  item,
+  className,
+  iconClass,
+}: {
+  item: Item;
+  className: string;
+  iconClass: string;
+}) {
+  const brand = brandOf(item.title, item.data);
+  if (brand) return <BrandTile brand={brand} className={className} iconClass={iconClass} />;
+  return (
+    <span
+      aria-hidden
+      className={cx('grid shrink-0 place-items-center', className, KIND_TILE[item.data.kind])}
+    >
+      <Icon name={KIND_ICON[item.data.kind]} className={iconClass} />
+    </span>
+  );
+}
 
 /** Copy with clipboard auto-clear; the icon turns into a check for a moment. */
 export function CopyButton({
@@ -132,7 +158,7 @@ function Card({ children }: { children: ReactNode }) {
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-16 flex-col justify-center px-4 py-2 md:min-h-12">
+    <div className="flex min-h-16 flex-col justify-center px-4 py-2 hover:bg-raised/40 md:min-h-12">
       <div className="text-xs font-medium text-muted">{label}</div>
       <div className="min-w-0 text-base md:text-sm">{children}</div>
     </div>
@@ -278,6 +304,88 @@ function EnvView({ item, d }: { item: Item; d: EnvData }) {
   );
 }
 
+/** Recovery phrase: masked; reveal shows numbered words for 10 s, rising in one by one. */
+function SeedPhrase({ value }: { value: string }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!shown) return;
+    const tm = setTimeout(() => setShown(false), 10_000);
+    return () => clearTimeout(tm);
+  }, [shown]);
+  const words = value.trim().split(/\s+/).filter(Boolean);
+  return (
+    <div className="flex flex-col gap-2 py-1">
+      <div className="flex items-center gap-1">
+        <span className="mono min-w-0 flex-1 truncate">
+          {shown ? t('words', { n: words.length }) : '••••••••••••'}
+        </span>
+        <Button
+          variant="ghost"
+          className="min-w-12 md:min-w-9"
+          aria-label={`${shown ? t('hide') : t('reveal')} ${t('seedPhrase')}`}
+          onClick={() => setShown(!shown)}
+        >
+          <Icon name={shown ? 'eyeOff' : 'eye'} />
+        </Button>
+        <CopyButton value={value} label={t('seedPhrase')} />
+      </div>
+      {shown && (
+        <ol
+          className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-4"
+          data-testid="seed-words"
+        >
+          {words.map((w, i) => (
+            <li
+              key={i}
+              style={{ '--i': Math.min(i, 12) } as CSSProperties}
+              className="rise mono flex items-center gap-2 rounded-lg bg-raised px-2 py-1.5 text-sm"
+            >
+              <span className="w-5 text-right text-xs text-muted tabular-nums">{i + 1}</span>
+              {w}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function WalletView({ d }: { d: WalletData }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <Card>
+        {d.network && <Row label={t('network')}>{d.network}</Row>}
+        <Row label={t('address')}>
+          <div className="flex items-center gap-1">
+            <span className="mono min-w-0 flex-1 break-all" data-testid="wallet-address">
+              {d.address}
+            </span>
+            {d.address && <CopyButton value={d.address} label={t('address')} />}
+          </div>
+        </Row>
+        {d.seed && (
+          <Row label={t('seedPhrase')}>
+            <SeedPhrase value={d.seed} />
+          </Row>
+        )}
+        {d.privateKey && (
+          <Row label={t('privateKey')}>
+            <Secret value={d.privateKey} label={t('privateKey')} />
+          </Row>
+        )}
+      </Card>
+      {!d.seed && !d.privateKey && <p className="px-1 text-xs text-muted">{t('watchOnly')}</p>}
+      {d.notes && (
+        <Card>
+          <Row label={t('notes')}>
+            <div className="py-1 whitespace-pre-wrap">{d.notes}</div>
+          </Row>
+        </Card>
+      )}
+    </div>
+  );
+}
+
 /** Text form of item data, for diffs. Secrets appear only because the user asked to compare. */
 function asText(d: ItemData): string {
   switch (d.kind) {
@@ -297,6 +405,15 @@ function asText(d: ItemData): string {
       ].join('\n');
     case 'file':
       return `${d.name} (${fmtSize(d.size)})`;
+    case 'wallet':
+      return [
+        `network: ${d.network}`,
+        `address: ${d.address}`,
+        `recovery phrase: ${d.seed}`,
+        `private key: ${d.privateKey}`,
+        '',
+        d.notes,
+      ].join('\n');
   }
 }
 
@@ -381,7 +498,12 @@ function Editor({ item, onDone }: { item: Item; onDone: () => void }) {
   const upd = (p: Partial<ItemData>) => setData((d) => ({ ...d, ...p }) as ItemData);
   const submit = async () => {
     try {
-      const final = data.kind === 'env' ? { ...data, vars: parseEnv(envText) } : data;
+      const final =
+        data.kind === 'env'
+          ? { ...data, vars: parseEnv(envText) }
+          : data.kind === 'wallet'
+            ? tidyWallet(data)
+            : data;
       await mutate((v) => v.updateItem(item.id, { title, data: final }));
       onDone();
     } catch (e) {
@@ -396,9 +518,10 @@ function Editor({ item, onDone }: { item: Item; onDone: () => void }) {
         void submit();
       }}
     >
-      <Field label={t('title')}>
+      <Field label={data.kind === 'wallet' ? t('walletLabel') : t('title')}>
         {(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} />}
       </Field>
+      {data.kind === 'wallet' && <WalletFields d={data} onChange={upd} />}
       {data.kind === 'credential' && (
         <>
           <Field label={t('username')}>
@@ -667,6 +790,8 @@ function MetaEditor({ item }: { item: Item }) {
   );
 }
 
+const stagger = (i: number) => ({ '--i': i }) as CSSProperties;
+
 export function ItemDetail({
   id,
   onBack,
@@ -758,12 +883,11 @@ export function ItemDetail({
         )}
       </header>
       <div className="rise flex items-center gap-4">
-        <span
-          aria-hidden
-          className={cx('grid size-14 shrink-0 place-items-center rounded-2xl', KIND_TILE[d.kind])}
-        >
-          <Icon name={KIND_ICON[d.kind]} className="size-7" />
-        </span>
+        <ItemTile
+          item={item}
+          className="size-14 rounded-2xl transition-[scale,rotate] hover:scale-105 hover:rotate-3"
+          iconClass="size-7"
+        />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-2xl font-bold tracking-tight" data-testid="item-title">
             {item.title}
@@ -802,18 +926,28 @@ export function ItemDetail({
           </Button>
         </div>
       )}
-      {edit ? (
-        <Editor item={item} onDone={() => setEdit(false)} />
-      ) : (
-        <>
-          {d.kind === 'credential' && <CredentialView d={d} />}
-          {d.kind === 'env' && <EnvView item={item} d={d} />}
-          {d.kind === 'note' && <Markdown source={d.markdown} />}
-          {d.kind === 'file' && <Preview item={item} />}
-        </>
+      <div key={String(edit)} className="rise" style={stagger(1)}>
+        {edit ? (
+          <Editor item={item} onDone={() => setEdit(false)} />
+        ) : (
+          <>
+            {d.kind === 'credential' && <CredentialView d={d} />}
+            {d.kind === 'env' && <EnvView item={item} d={d} />}
+            {d.kind === 'note' && <Markdown source={d.markdown} />}
+            {d.kind === 'file' && <Preview item={item} />}
+            {d.kind === 'wallet' && <WalletView d={d} />}
+          </>
+        )}
+      </div>
+      {!trashed && !edit && (
+        <div className="rise" style={stagger(2)}>
+          <MetaEditor key={item.updatedAt} item={item} />
+        </div>
       )}
-      {!trashed && !edit && <MetaEditor key={item.updatedAt} item={item} />}
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 px-1 text-xs text-muted sm:grid-cols-4">
+      <dl
+        style={stagger(3)}
+        className="rise grid grid-cols-2 gap-x-4 gap-y-1 px-1 text-xs text-muted sm:grid-cols-4"
+      >
         <dt>{t('created')}</dt>
         <dd>{fmtDate(item.createdAt)}</dd>
         <dt>{t('updated')}</dt>

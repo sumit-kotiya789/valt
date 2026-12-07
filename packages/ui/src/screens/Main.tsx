@@ -41,7 +41,7 @@ import {
   SettingsDialog,
   VerifyDialog,
 } from './Dialogs.tsx';
-import { ItemDetail, KIND_ICON, KIND_TILE } from './ItemDetail.tsx';
+import { ItemDetail, ItemTile, KIND_ICON, KIND_TILE } from './ItemDetail.tsx';
 import { backupVault, Logo } from './Start.tsx';
 
 type View =
@@ -55,6 +55,7 @@ type DialogName =
   | 'credential'
   | 'note'
   | 'env'
+  | 'wallet'
   | 'settings'
   | 'export'
   | 'import'
@@ -74,6 +75,7 @@ const CHIPS: View[] = [
   { type: 'favorites' },
   { type: 'kind', id: 'credential' },
   { type: 'kind', id: 'env' },
+  { type: 'kind', id: 'wallet' },
   { type: 'kind', id: 'note' },
   { type: 'kind', id: 'file' },
   { type: 'expiring' },
@@ -402,7 +404,7 @@ export function Main() {
               aria-pressed={on}
               onClick={() => setView(c)}
               className={cx(
-                'pressable h-9 shrink-0 rounded-full px-4 text-sm font-medium',
+                'pressable ripple h-9 shrink-0 rounded-full px-4 text-sm font-medium',
                 on ? 'bg-brand text-white' : 'border border-line bg-surface text-muted',
               )}
             >
@@ -502,11 +504,14 @@ export function Main() {
         )}
         <Button
           variant="ghost"
-          className="max-md:hidden"
+          className="group/gear max-md:hidden"
           aria-label={t('settings')}
           onClick={() => setDialog('settings')}
         >
-          <Icon name="gear" />
+          <Icon
+            name="gear"
+            className="transition-[rotate] duration-(--dur-slow) group-hover/gear:rotate-90"
+          />
         </Button>
         <Button
           variant="ghost"
@@ -757,7 +762,10 @@ export function Main() {
           </div>
         </Modal>
       )}
-      {(dialog === 'credential' || dialog === 'note' || dialog === 'env') && (
+      {(dialog === 'credential' ||
+        dialog === 'note' ||
+        dialog === 'env' ||
+        dialog === 'wallet') && (
         <NewItemDialog
           kind={dialog}
           folderId={currentFolder}
@@ -784,7 +792,7 @@ function NewMenu({ onPick, onFolder }: { onPick: (k: ItemKind) => void; onFolder
   const [open, setOpen] = useState(false);
   useBackLayer(open, () => setOpen(false));
   const entries = [
-    ...(['credential', 'env', 'note', 'file'] as const).map(
+    ...(['credential', 'wallet', 'env', 'note', 'file'] as const).map(
       (k) =>
         [
           k === 'file' ? t('addFiles') : t(`kind_${k}`),
@@ -834,11 +842,14 @@ function NewMenu({ onPick, onFolder }: { onPick: (k: ItemKind) => void; onFolder
               role="menuitem"
               type="button"
               style={{ '--i': i } as CSSProperties}
-              className="rise flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left text-sm font-medium hover:bg-raised active:bg-raised md:min-h-9"
+              className="rise ripple group flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left text-sm font-medium hover:bg-raised active:bg-raised md:min-h-9"
               onClick={run}
             >
               <span
-                className={cx('grid size-8 place-items-center rounded-lg md:size-7', tile)}
+                className={cx(
+                  'grid size-8 place-items-center rounded-lg transition-[scale,rotate] group-hover:scale-110 group-hover:-rotate-6 md:size-7',
+                  tile,
+                )}
                 aria-hidden
               >
                 <Icon name={icon} />
@@ -938,6 +949,13 @@ function subtitle(it: Item): string {
       return `${d.project} · ${d.environment} · ${d.vars.length}`;
     case 'note':
       return d.markdown.split('\n')[0]?.slice(0, 80) ?? '';
+    case 'wallet': {
+      const a =
+        d.address.length > 18 ? `${d.address.slice(0, 8)}…${d.address.slice(-6)}` : d.address;
+      return [d.network, a].filter(Boolean).join(' · ');
+    }
+    default:
+      return '';
   }
 }
 
@@ -1146,7 +1164,6 @@ function Row({
     g.current = null;
   };
 
-  const kind = it.data.kind;
   return (
     <div style={style} className="overflow-hidden">
       <div
@@ -1203,21 +1220,17 @@ function Row({
             to?.querySelector<HTMLElement>('[role=option]')?.focus();
           }}
           className={cx(
-            'group relative flex h-full cursor-pointer items-center gap-3 px-4 select-none active:bg-raised md:px-3',
+            'group ripple relative flex h-full cursor-pointer items-center gap-3 px-4 select-none active:bg-raised md:px-3',
             selected
               ? 'bg-[color-mix(in_oklab,var(--brand)_14%,var(--canvas))]'
               : 'bg-canvas hover:bg-raised',
           )}
         >
-          <span
-            aria-hidden
-            className={cx(
-              'grid size-11 shrink-0 place-items-center rounded-2xl transition-[scale] group-active:scale-90 md:size-9 md:rounded-xl',
-              KIND_TILE[kind],
-            )}
-          >
-            <Icon name={KIND_ICON[kind]} className="size-5 md:size-4" />
-          </span>
+          <ItemTile
+            item={it}
+            className="size-11 rounded-2xl transition-[scale,rotate] group-hover:scale-105 group-hover:-rotate-3 group-active:scale-90 md:size-9 md:rounded-xl"
+            iconClass="size-5 md:size-4"
+          />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 text-base font-medium md:text-sm">
               <span className="truncate">{it.title}</span>
@@ -1321,12 +1334,16 @@ function Sidebar({
       onClick={() => setView(v)}
       aria-current={is(v) ? 'page' : undefined}
       className={cx(
-        'flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-base md:min-h-8 md:gap-2 md:rounded-lg md:px-2 md:text-sm',
+        'ripple group/row flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-base md:min-h-8 md:gap-2 md:rounded-lg md:px-2 md:text-sm',
         is(v) ? 'bg-brand/15 font-medium text-brand-fg' : 'hover:bg-raised active:bg-raised',
       )}
       {...rest}
     >
-      <Icon name={icon} className="size-5 md:size-4" /> <span className="truncate">{label}</span>
+      <Icon
+        name={icon}
+        className="size-5 transition-[translate,scale] group-hover/row:translate-x-0.5 group-hover/row:scale-110 md:size-4"
+      />{' '}
+      <span className="truncate">{label}</span>
     </button>
   );
 
@@ -1386,7 +1403,7 @@ function Sidebar({
         <h3 className="mb-1 px-3 text-xs font-semibold tracking-wide text-muted uppercase md:px-2">
           {t('types')}
         </h3>
-        {(['credential', 'env', 'note', 'file'] as const).map((k) => (
+        {(['credential', 'wallet', 'env', 'note', 'file'] as const).map((k) => (
           <Row key={k} v={{ type: 'kind', id: k }} icon={KIND_ICON[k]} label={t(`kind_${k}`)} />
         ))}
       </div>

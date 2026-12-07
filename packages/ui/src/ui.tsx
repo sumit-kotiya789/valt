@@ -33,9 +33,9 @@ export function Button({
       type="button"
       {...p}
       className={cx(
-        'pressable inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 md:min-h-9',
+        'pressable ripple inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 md:min-h-9',
         variant === 'primary' &&
-          'bg-brand text-white shadow-[0_10px_30px_-12px_var(--brand)] hover:bg-brand-hover',
+          'bg-brand text-white shadow-[0_10px_30px_-12px_var(--brand)] hover:-translate-y-0.5 hover:bg-brand-hover',
         variant === 'secondary' && 'border border-line bg-surface hover:bg-raised',
         variant === 'danger' && 'bg-danger text-white hover:opacity-90',
         variant === 'ghost' && 'hover:bg-raised active:bg-raised',
@@ -491,6 +491,7 @@ const paths: Record<string, string> = {
   key: 'M15 7a4 4 0 11-3.9 5H3v3h3v2h3v-2h2.1A4 4 0 0115 7z',
   note: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5',
   env: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5',
+  wallet: 'M4 7h15a1 1 0 011 1v11H4zM4 7V6a2 2 0 012-2h10v3M15 12h5v3h-5a1.5 1.5 0 010-3z',
   star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   clock: 'M12 7v5l3 3M12 21a9 9 0 110-18 9 9 0 010 18z',
@@ -542,6 +543,31 @@ export function Icon({
       <path d={paths[name] ?? paths.file} />
     </svg>
   );
+}
+
+/** Press ripple on any `.ripple` element: a circle grows from the pointer (see styles.css).
+ *  One document listener; returns its remover. */
+export function installRipple(): () => void {
+  const down = (e: PointerEvent) => {
+    const el = (e.target as Element | null)?.closest<HTMLElement>('.ripple');
+    if (!el || (el as HTMLButtonElement).disabled) return;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty('--rx', `${e.clientX - r.left}px`);
+    el.style.setProperty('--ry', `${e.clientY - r.top}px`);
+    el.style.setProperty('--rs', `${Math.hypot(r.width, r.height) * 2}px`);
+    el.classList.remove('rippling');
+    void el.offsetWidth; // restart the animation on a quick second press
+    el.classList.add('rippling');
+  };
+  const end = (e: AnimationEvent) => {
+    if (e.animationName === 'ripple') (e.target as Element).classList.remove('rippling');
+  };
+  document.addEventListener('pointerdown', down);
+  document.addEventListener('animationend', end);
+  return () => {
+    document.removeEventListener('pointerdown', down);
+    document.removeEventListener('animationend', end);
+  };
 }
 
 /** Vibration patterns (ms). Android needs the VIBRATE permission; elsewhere a no-op. */

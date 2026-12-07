@@ -243,6 +243,43 @@ body {
   }
 }
 
+/* Press ripple: a soft circle grows from the pointer and fades (transform/opacity only).
+   installRipple() in ui.tsx sets --rx/--ry/--rs and toggles .rippling on pointerdown. */
+@utility ripple {
+  isolation: isolate;
+  overflow: hidden;
+  &:not(.absolute) {
+    position: relative;
+  }
+  &::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    left: var(--rx, 50%);
+    top: var(--ry, 50%);
+    width: var(--rs, 0px);
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    border-radius: 9999px;
+    background: currentColor;
+    opacity: 0;
+    pointer-events: none;
+  }
+  &.rippling::after {
+    animation: ripple var(--dur-slow) var(--ease-out);
+  }
+}
+@keyframes ripple {
+  from {
+    opacity: 0.16;
+    transform: scale(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
 /* Staggered entrance: set --i on each child. */
 @utility rise {
   animation: var(--animate-rise);

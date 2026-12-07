@@ -79,6 +79,50 @@ describe('create / open / items', () => {
     expect(searchItems(v2.index, { folderIds: v2.subtree(f.id) })).toHaveLength(1);
   });
 
+  it('stores wallets; seed and private key are searchable only when asked', async () => {
+    const { vault } = await newVault();
+    const seed =
+      'abandon ability able about above absent absorb abstract absurd abuse access accident';
+    vault.addItem({
+      title: 'Cold ETH',
+      data: {
+        kind: 'wallet',
+        network: 'Ethereum',
+        address: '0xAbC123',
+        seed,
+        privateKey: 'deadbeefcafe',
+        notes: '',
+      },
+    });
+    vault.addItem({
+      title: 'Watch only',
+      data: {
+        kind: 'wallet',
+        network: 'Bitcoin',
+        address: 'bc1qxyz',
+        seed: '',
+        privateKey: '',
+        notes: '',
+      },
+    });
+    const v2 = await reopen(await vault.toBytes());
+    expect(searchItems(v2.index, { kinds: ['wallet'] })).toHaveLength(2);
+    expect(searchItems(v2.index, { query: 'ethereum' })).toHaveLength(1);
+    expect(searchItems(v2.index, { query: '0xabc' })).toHaveLength(1);
+    expect(searchItems(v2.index, { query: 'abandon' })).toHaveLength(0);
+    expect(searchItems(v2.index, { query: 'deadbeef' })).toHaveLength(0);
+    expect(searchItems(v2.index, { query: 'deadbeef', searchValues: true })).toHaveLength(1);
+    const w = searchItems(v2.index, { query: 'cold' })[0]!;
+    expect(w.data).toMatchObject({ kind: 'wallet', seed });
+  });
+
+  it('search tolerates an item kind from a newer app version', async () => {
+    const { vault } = await newVault();
+    const it = vault.addItem({ title: 'Future', data: { kind: 'note', markdown: '' } });
+    (it.data as { kind: string }).kind = 'hologram';
+    expect(searchItems(vault.index, { query: 'future' })).toHaveLength(1);
+  });
+
   it('wrong password and missing/wrong keyfile fail cleanly', async () => {
     const { vault } = await newVault();
     const bytes = await vault.toBytes();

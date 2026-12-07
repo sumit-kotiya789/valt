@@ -7,7 +7,7 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "test": "pnpm --filter @vault/core --filter @vault/cli run test",
+    "test": "pnpm --filter @vault/core --filter @vault/cli --filter @vault/ui run test",
     "test:e2e": "pnpm --filter @vault/web run test:e2e",
     "lint": "eslint . && prettier --check . && pnpm --filter \"./packages/**\" --filter \"./apps/*\" run typecheck",
     "format": "prettier --write .",

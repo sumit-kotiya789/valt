@@ -4,6 +4,7 @@ import type { Platform } from './platform.ts';
 import { AppProvider, useApp } from './state.tsx';
 import { Main } from './screens/Main.tsx';
 import { Screen, StartScreen, Unlock } from './screens/Start.tsx';
+import { installRipple } from './ui.tsx';
 
 function Router() {
   const { session, locked } = useApp();
@@ -32,6 +33,7 @@ export function App({ platform }: { platform: Platform }) {
     s.setProperty('--warn', branding.colors.warning);
     s.setProperty('--ok', branding.colors.success);
     document.title = branding.appName;
+    return installRipple();
   }, []);
   return (
     <AppProvider platform={platform}>

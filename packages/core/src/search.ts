@@ -40,6 +40,10 @@ function words(d: ItemData, values: boolean): string[] {
         d.environment,
         ...d.vars.flatMap((v) => [v.key, v.comment ?? '', ...(values ? [v.value] : [])]),
       ];
+    case 'wallet':
+      return [d.network, d.address, d.notes, ...(values ? [d.seed, d.privateKey] : [])];
+    default:
+      return []; // a kind from a newer app version: still listed, matched by title and tags
   }
 }
 

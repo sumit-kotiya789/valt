@@ -23,6 +23,7 @@ import {
   type Settings,
   type Vault,
   type VerifyReport,
+  type WalletData,
 } from '@vault/core';
 import { branding } from '../../../../branding.config.ts';
 import { languages, setLanguage, t } from '../i18n.ts';
@@ -971,6 +972,91 @@ function BrowserStoreToggle() {
 
 // ------------------------------------------------------------------ new item
 
+export const emptyWallet = (): WalletData => ({
+  kind: 'wallet',
+  network: '',
+  address: '',
+  seed: '',
+  privateKey: '',
+  notes: '',
+});
+
+/** One space between recovery words, whatever was pasted (newlines, numbering gaps). */
+export const tidyWallet = (w: WalletData): WalletData => ({
+  ...w,
+  seed: w.seed.trim().split(/\s+/).filter(Boolean).join(' '),
+});
+
+/** Wallet form: the public part in plain inputs, the secrets masked. Used by new and edit. */
+export function WalletFields({
+  d,
+  onChange,
+}: {
+  d: WalletData;
+  onChange: (p: Partial<WalletData>) => void;
+}) {
+  return (
+    <>
+      <Field label={t('network')}>
+        {(id) => (
+          <Input
+            id={id}
+            list="wallet-networks"
+            placeholder="Ethereum"
+            value={d.network}
+            onChange={(e) => onChange({ network: e.target.value })}
+          />
+        )}
+      </Field>
+      <datalist id="wallet-networks">
+        {[
+          'Bitcoin',
+          'Ethereum',
+          'Solana',
+          'Polygon',
+          'BNB Chain',
+          'Tron',
+          'Cardano',
+          'Litecoin',
+        ].map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+      <Field label={t('address')}>
+        {(id) => (
+          <Input
+            id={id}
+            autoComplete="off"
+            spellCheck={false}
+            className="mono"
+            value={d.address}
+            onChange={(e) => onChange({ address: e.target.value.trim() })}
+          />
+        )}
+      </Field>
+      <Field label={t('seedPhrase')} hint={t('walletHint')}>
+        {(id) => <SecretInput id={id} value={d.seed} onChange={(v) => onChange({ seed: v })} />}
+      </Field>
+      <Field label={t('privateKey')}>
+        {(id) => (
+          <SecretInput id={id} value={d.privateKey} onChange={(v) => onChange({ privateKey: v })} />
+        )}
+      </Field>
+      <Field label={t('notes')}>
+        {(id) => (
+          <textarea
+            id={id}
+            rows={3}
+            className={inputCls}
+            value={d.notes}
+            onChange={(e) => onChange({ notes: e.target.value })}
+          />
+        )}
+      </Field>
+    </>
+  );
+}
+
 export function NewItemDialog({
   kind,
   folderId,
@@ -991,6 +1077,7 @@ export function NewItemDialog({
   const [project, setProject] = useState('');
   const [env, setEnv] = useState('dev');
   const [envText, setEnvText] = useState('');
+  const [wallet, setWallet] = useState(emptyWallet);
   const [gen, setGen] = useState(false);
 
   const create = async () => {
@@ -1004,16 +1091,19 @@ export function NewItemDialog({
               ? { kind, username, password, url, notes: '', totp: '', fields: [] }
               : kind === 'note'
                 ? { kind, markdown: md }
-                : {
-                    kind,
-                    project: project || 'project',
-                    environment: env,
-                    vars: parseEnv(envText),
-                  },
+                : kind === 'wallet'
+                  ? tidyWallet(wallet)
+                  : {
+                      kind,
+                      project: project || 'project',
+                      environment: env,
+                      vars: parseEnv(envText),
+                    },
         }),
       );
       setPassword('');
       setEnvText('');
+      setWallet(emptyWallet());
       onCreated(it.id);
       onClose();
     } catch (e) {
@@ -1024,7 +1114,13 @@ export function NewItemDialog({
   return (
     <Modal
       title={
-        kind === 'credential' ? t('newCredential') : kind === 'note' ? t('newNote') : t('newEnv')
+        kind === 'credential'
+          ? t('newCredential')
+          : kind === 'note'
+            ? t('newNote')
+            : kind === 'wallet'
+              ? t('newWallet')
+              : t('newEnv')
       }
       onClose={onClose}
     >
@@ -1036,9 +1132,12 @@ export function NewItemDialog({
         }}
       >
         {kind !== 'env' && (
-          <Field label={t('title')}>
+          <Field label={kind === 'wallet' ? t('walletLabel') : t('title')}>
             {(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} />}
           </Field>
+        )}
+        {kind === 'wallet' && (
+          <WalletFields d={wallet} onChange={(p) => setWallet((w) => ({ ...w, ...p }))} />
         )}
         {kind === 'credential' && (
           <>

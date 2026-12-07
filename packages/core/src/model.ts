@@ -62,7 +62,17 @@ export interface EnvData {
   vars: EnvVar[];
 }
 
-export type ItemData = FileData | CredentialData | NoteData | EnvData;
+/** A crypto wallet. Title is its label; seed and private key are optional (watch-only = address only). */
+export interface WalletData {
+  kind: 'wallet';
+  network: string; // free text: Bitcoin, Ethereum, Solana...
+  address: string; // public key / address
+  seed: string; // recovery phrase, '' if not stored
+  privateKey: string; // '' if not stored
+  notes: string;
+}
+
+export type ItemData = FileData | CredentialData | NoteData | EnvData | WalletData;
 export type ItemKind = ItemData['kind'];
 
 export interface Version {
