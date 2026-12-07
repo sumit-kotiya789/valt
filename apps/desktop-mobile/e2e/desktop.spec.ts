@@ -30,7 +30,7 @@ async function launch(args: string[] = []) {
       ...process.env,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
     },
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'inherit'], // a panic or WebView2 error shows in the CI log
   });
   browser = undefined;
   for (let i = 0; i < 60 && !browser; i++) {
@@ -39,7 +39,8 @@ async function launch(args: string[] = []) {
       return undefined;
     });
   }
-  if (!browser) throw new Error('app did not expose CDP');
+  if (!browser)
+    throw new Error(`app did not expose CDP (exit code ${app.exitCode ?? 'none, still running'})`);
   const ctx = browser.contexts()[0]!;
   page = ctx.pages()[0] ?? (await ctx.waitForEvent('page'));
 }
