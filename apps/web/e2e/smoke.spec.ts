@@ -147,6 +147,69 @@ test('wallet: address in clear, recovery phrase masked, reveal shows numbered wo
   await expect(page.getByTestId('seed-words')).toHaveCount(0);
 });
 
+test('sync: copies edited apart; one-sided changes apply, the two-sided one asks', async ({
+  page,
+}) => {
+  const note = async (p: Page, title: string, md: string) => {
+    await p.getByTestId('new').click();
+    await p.getByRole('menuitem', { name: 'Note' }).click();
+    const d = p.getByRole('dialog', { name: 'New secure note' });
+    await d.getByLabel('Title').fill(title);
+    await d.getByLabel('Markdown').fill(md);
+    await d.getByRole('button', { name: 'Save', exact: true }).click();
+  };
+  const edit = async (p: Page, title: string, md: string) => {
+    await p.getByRole('option', { name: new RegExp(`^${title}`) }).click();
+    await p.getByRole('button', { name: 'Edit', exact: true }).click();
+    await p.getByLabel('Markdown').fill(md);
+    await p.getByRole('button', { name: 'Save', exact: true }).click();
+  };
+  const download = async (p: Page) => {
+    const dl = p.waitForEvent('download');
+    await p.getByTestId('save').click();
+    return (await dl).path();
+  };
+
+  // "PC": a vault with one note, its file goes to the "phone"
+  await createVault(page);
+  await note(page, 'Shared', 'base');
+  await note(page, 'Mail', 'old');
+  const first = await download(page);
+  const phone = await page.context().newPage();
+  await phone.goto('/?nofsa');
+  const chooser = phone.waitForEvent('filechooser');
+  await phone.getByRole('button', { name: 'Open vault' }).click();
+  await (await chooser).setFiles(first);
+  await phone.getByLabel('Master password').fill(PW);
+  await phone.getByRole('button', { name: 'Unlock' }).click();
+
+  // edited apart: both change Shared, the phone changes Mail, each adds a note
+  await edit(page, 'Shared', 'pc edit');
+  await note(page, 'PC only', 'x');
+  await edit(phone, 'Shared', 'phone edit');
+  await edit(phone, 'Mail', 'new');
+  await note(phone, 'Phone only', 'y');
+  const fromPhone = await download(phone);
+
+  // the phone's file comes back to the PC: no password (same vault), one question
+  await page.getByRole('button', { name: 'Sync with another copy' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Sync with another copy' });
+  const pick = page.waitForEvent('filechooser');
+  await dlg.getByRole('button', { name: 'Choose the other copy' }).click();
+  await (await pick).setFiles(fromPhone);
+  await expect(dlg.getByTestId('sync-summary')).toHaveText('1 new · 1 updated · 1 changed on both');
+  await expect(dlg.getByRole('button', { name: 'Sync now' })).toBeDisabled();
+  await dlg.getByText("This device's").click();
+  await dlg.getByRole('button', { name: 'Sync now' }).click();
+  await expect(page.getByText('Synced: 1 new, 1 updated, 1 settled.')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('option', { name: /^Phone only/ })).toBeVisible();
+  await page.getByRole('option', { name: /^Mail/ }).click();
+  await expect(page.getByRole('article', { name: 'Mail' }).getByText('new')).toBeVisible();
+  await page.getByRole('option', { name: /^Shared/ }).click();
+  await expect(page.getByRole('article', { name: 'Shared' }).getByText('pc edit')).toBeVisible();
+});
+
 test('verify backup reports pass, wrong password reports error @mobile', async ({ page }) => {
   await page.goto('/?nofsa');
   await page.getByRole('button', { name: 'Create new vault' }).click();

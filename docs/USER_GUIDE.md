@@ -2,7 +2,8 @@
 
 Vault keeps passwords, API keys, `.env` files, notes and any other files in **one encrypted
 `.vault` file** that never leaves your devices unless you copy it somewhere yourself. There is
-no account, no server and no sync. That also means **nobody can recover your data except you.**
+no account, no server and no automatic sync (two devices are kept in step by hand: see
+"Two devices"). That also means **nobody can recover your data except you.**
 Read "Backups" and "If something goes wrong" before you store anything important.
 
 ## First run
@@ -115,6 +116,27 @@ pnpm vault verify /mnt/usb/vault-20261203-1200.vault --deep
 - **From other password managers** (Settings → Data): KeePass/KeePassXC CSV, Bitwarden JSON
   (unencrypted export) or a generic CSV with headers. Delete the plaintext export file
   afterwards.
+
+## Two devices (sync by hand, offline)
+
+Keep a copy of the vault on each device (say a PC and a phone) and bring them in step by
+carrying the file over yourself: a cable, a memory card, a share. Nothing goes over the
+internet.
+
+1. Copy the vault file from the phone to the PC.
+2. On the PC: **Sync with another copy** (sidebar, or Settings → Data) and pick that file. A
+   copy of the same vault opens without a password. A vault made from an export asks for its
+   own password.
+3. Items that are new or changed on **one** device only are taken over by themselves. Tags,
+   favourites, folders and trash follow the newer side. An item changed on **both** devices
+   is listed: keep this device's version, the other copy's, or both. The version you do not
+   keep stays in the item's History.
+4. Copy the PC's vault file back to the phone (or sync there from it). That second sync never
+   asks anything.
+
+Items deleted for good (emptied from the trash) on one device come back from the other copy,
+because there is no record of the deletion. Delete them on both, or sync before emptying the
+trash.
 
 ## If something goes wrong
 

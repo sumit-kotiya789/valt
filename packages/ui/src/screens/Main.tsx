@@ -37,6 +37,7 @@ import {
   ExportDialog,
   GeneratorDialog,
   ImportDialog,
+  SyncDialog,
   NewItemDialog,
   SettingsDialog,
   VerifyDialog,
@@ -59,6 +60,7 @@ type DialogName =
   | 'settings'
   | 'export'
   | 'import'
+  | 'sync'
   | 'verify'
   | 'generator'
   | 'folder'
@@ -778,6 +780,7 @@ export function Main() {
         <ExportDialog onClose={() => setDialog(null)} folderId={currentFolder} itemId={selected} />
       )}
       {dialog === 'import' && <ImportDialog onClose={() => setDialog(null)} />}
+      {dialog === 'sync' && <SyncDialog onClose={() => setDialog(null)} />}
       {dialog === 'verify' && <VerifyDialog onClose={() => setDialog(null)} />}
       {dialog === 'generator' && <GeneratorDialog onClose={() => setDialog(null)} />}
       {dialog === 'folder' && (
@@ -1464,6 +1467,13 @@ function Sidebar({
           onClick={() => openDialog('import')}
         >
           <Icon name="upload" /> {t('importTitle')}
+        </Button>
+        <Button
+          variant="ghost"
+          className="justify-start gap-3 md:gap-1.5"
+          onClick={() => openDialog('sync')}
+        >
+          <Icon name="sync" /> {t('syncTitle')}
         </Button>
         <Button
           variant="ghost"

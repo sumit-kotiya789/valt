@@ -492,6 +492,7 @@ const paths: Record<string, string> = {
   note: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5',
   env: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5',
   wallet: 'M4 7h15a1 1 0 011 1v11H4zM4 7V6a2 2 0 012-2h10v3M15 12h5v3h-5a1.5 1.5 0 010-3z',
+  sync: 'M4 12a8 8 0 0114-5.3L20 9M20 4v5h-5M20 12a8 8 0 01-14 5.3L4 15M4 20v-5h5',
   star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   clock: 'M12 7v5l3 3M12 21a9 9 0 110-18 9 9 0 010 18z',

@@ -229,6 +229,25 @@ const en = {
   imported:
     'Import done: {added} added, {updated} updated, {keptBoth} kept both, {skipped} skipped, {identical} identical.',
 
+  syncTitle: 'Sync with another copy',
+  syncIntro:
+    "Bring this vault's file over from your other device (cable, share, memory card): nothing goes over the internet. New items come in and items changed on one side only update by themselves. When the same item changed on both devices, you choose.",
+  pickCopy: 'Choose the other copy',
+  otherPassword: 'Password of the other copy',
+  otherPasswordHint: 'This copy was made from an export, so it has its own password.',
+  syncSummary: '{add} new · {update} updated · {conflicts} changed on both',
+  upToDate: 'Already up to date: nothing to change.',
+  syncConflicts: 'Changed on both devices: choose for each',
+  editedBoth: 'This device: {mine} · Other copy: {theirs}',
+  keepMine: "This device's",
+  keepTheirs: "Other copy's",
+  keepBothCopies: 'Keep both',
+  syncApply: 'Sync now',
+  syncing: 'Syncing…',
+  synced: 'Synced: {added} new, {updated} updated, {conflicts} settled.',
+  syncBack:
+    'Done. To update the other device too, copy this vault file there and sync once more: it will not ask anything.',
+
   verifyTitle: 'Verify backup',
   verifyIntro:
     'Restore test: checks header, MACs, index and decrypts every stored file. Nothing is changed.',

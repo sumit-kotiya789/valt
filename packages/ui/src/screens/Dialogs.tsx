@@ -1,5 +1,5 @@
 /** Modal flows: verify backup, export, import, settings, new items, generator, other-manager import. */
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import {
   DEFAULT_GENERATOR,
   exportVault,
@@ -10,6 +10,10 @@ import {
   importCsv,
   KDF_PRESETS,
   mergeInto,
+  planSync,
+  applySync,
+  Vault,
+  VaultError,
   openExport,
   parseEnv,
   replaceContent,
@@ -21,7 +25,8 @@ import {
   type ItemKind,
   type KdfPreset,
   type Settings,
-  type Vault,
+  type SyncChoice,
+  type SyncPlan,
   type VerifyReport,
   type WalletData,
 } from '@vault/core';
@@ -41,6 +46,7 @@ import {
   Spinner,
   Switch,
   cx,
+  fmtDate,
   fmtSize,
   inputCls,
 } from '../ui.tsx';
@@ -598,7 +604,7 @@ function ThemePicker() {
 }
 
 type SettingsSheet =
-  'password' | 'kdf' | 'recovery' | 'export' | 'import' | 'verify' | 'generator' | null;
+  'password' | 'kdf' | 'recovery' | 'export' | 'import' | 'sync' | 'verify' | 'generator' | null;
 
 /** Full-screen page on phones (slides in from the right), a large card elsewhere. */
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
@@ -737,6 +743,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           <NavRow icon="shield" label={t('verifyBackup')} onClick={() => setSheet('verify')} />
           <NavRow icon="download" label={t('exportTitle')} onClick={() => setSheet('export')} />
           <NavRow icon="upload" label={t('importTitle')} onClick={() => setSheet('import')} />
+          <NavRow icon="sync" label={t('syncTitle')} onClick={() => setSheet('sync')} />
           <NavRow
             icon="upload"
             label={t('importOther')}
@@ -768,6 +775,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
       {sheet === 'recovery' && <RecoverySheet onClose={close} />}
       {sheet === 'export' && <ExportDialog onClose={close} />}
       {sheet === 'import' && <ImportDialog onClose={close} />}
+      {sheet === 'sync' && <SyncDialog onClose={close} />}
       {sheet === 'verify' && <VerifyDialog onClose={close} />}
       {sheet === 'generator' && <GeneratorDialog onClose={close} />}
     </Modal>
@@ -971,6 +979,210 @@ function BrowserStoreToggle() {
 }
 
 // ------------------------------------------------------------------ new item
+
+// ------------------------------------------------------------------ sync
+
+/** Brings in another copy of this vault (from another device). One-sided edits apply by
+ *  themselves; items changed on both sides wait for the user's choice. */
+export function SyncDialog({ onClose }: { onClose: () => void }) {
+  const { platform, session, mutate, save, toast, fail } = useApp();
+  const [file, setFile] = useState<PickedFile | null>(null);
+  const [needPw, setNeedPw] = useState(false);
+  const [pw, setPw] = useState('');
+  const [kf, setKf] = useState<Uint8Array | null>(null);
+  const [other, setOther] = useState<Vault | null>(null);
+  const [plan, setPlan] = useState<SyncPlan | null>(null);
+  const [choices, setChoices] = useState<Record<Id, SyncChoice>>({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const th = useThrottle(`sync:${file?.name ?? ''}`);
+
+  const close = () => {
+    void other?.close();
+    onClose();
+  };
+  const opened = (v: Vault) => {
+    setOther(v);
+    setPlan(planSync(session!.vault, v));
+  };
+  const pick = async () => {
+    const f = await platform.pickFile(['vault']);
+    if (!f) return;
+    setFile(f);
+    setErr(null);
+    setNeedPw(false);
+    setBusy(true);
+    try {
+      opened(await session!.vault.openCopy(f.source));
+    } catch (e) {
+      // not a copy of this vault (made from an export): its own password opens it
+      if (e instanceof VaultError && e.code === 'INVALID') setNeedPw(true);
+      else setErr(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const unlockOther = async () => {
+    if (!file || th.wait) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      opened(await Vault.open(file.source, { password: pw, keyfile: kf }, { kdfFn: workerKdf }));
+      th.ok();
+    } catch (e) {
+      th.failed();
+      setErr(errorText(e));
+    } finally {
+      setPw('');
+      setBusy(false);
+    }
+  };
+  const apply = async () => {
+    if (!other || !plan || !session) return;
+    setBusy(true);
+    try {
+      const r = await mutate((v) => applySync(v, other, plan, choices));
+      if (session.loc.inPlace) await save();
+      toast(t('synced', { ...r }), 'success');
+      setDone(true);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changes = plan
+    ? plan.add.length + plan.update.length + plan.meta.length + plan.conflicts.length
+    : 0;
+  return (
+    <Modal title={t('syncTitle')} onClose={close}>
+      <div className="flex flex-col gap-3">
+        {done ? (
+          <>
+            <p className="text-sm">{t('syncBack')}</p>
+            <Button variant="primary" onClick={close}>
+              {t('done')}
+            </Button>
+          </>
+        ) : !plan ? (
+          <>
+            <p className="text-sm text-muted">{t('syncIntro')}</p>
+            <div className="flex items-center gap-2">
+              <Button variant={needPw ? 'secondary' : 'primary'} disabled={busy} onClick={pick}>
+                <Icon name="sync" /> {t('pickCopy')}
+              </Button>
+              <span className="truncate text-sm">{file?.name}</span>
+            </div>
+            {needPw && (
+              <>
+                <Field label={t('otherPassword')} hint={t('otherPasswordHint')}>
+                  {(id) => <SecretInput id={id} value={pw} onChange={setPw} autoFocus />}
+                </Field>
+                <Button
+                  variant="ghost"
+                  className="self-start"
+                  onClick={async () => {
+                    const f = await platform.pickFile();
+                    if (f) setKf(await f.source.read(0, f.source.size));
+                  }}
+                >
+                  {t('chooseKeyfile')} {kf ? '✓' : ''}
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={!pw || busy || th.wait > 0}
+                  onClick={unlockOther}
+                >
+                  {busy ? <Spinner label={t('unlocking')} /> : t('unlock')}
+                </Button>
+              </>
+            )}
+            {busy && !needPw && <Spinner label={t('unlocking')} />}
+            {err && (
+              <div role="alert" className="text-sm text-danger">
+                {err}
+              </div>
+            )}
+            {th.wait > 0 && (
+              <div className="text-sm text-warn">{t('waitBeforeRetry', { s: th.wait })}</div>
+            )}
+          </>
+        ) : (
+          <>
+            <div
+              role="status"
+              data-testid="sync-summary"
+              className="rounded-lg bg-raised p-3 text-sm"
+            >
+              {changes
+                ? t('syncSummary', {
+                    add: plan.add.length,
+                    update: plan.update.length + plan.meta.length,
+                    conflicts: plan.conflicts.length,
+                  })
+                : t('upToDate')}
+            </div>
+            {plan.conflicts.length > 0 && (
+              <fieldset className="flex flex-col gap-2 text-sm">
+                <legend className="mb-1 font-medium">{t('syncConflicts')}</legend>
+                {plan.conflicts.map(({ mine, theirs }, i) => (
+                  <div
+                    key={mine.id}
+                    style={{ '--i': i } as CSSProperties}
+                    className="rise flex flex-col gap-2 rounded-xl border border-line p-3"
+                  >
+                    <div className="font-medium">
+                      {mine.title}
+                      {theirs.title !== mine.title && ` / ${theirs.title}`}
+                    </div>
+                    <div className="text-xs text-muted">
+                      {t('editedBoth', {
+                        mine: fmtDate(mine.updatedAt),
+                        theirs: fmtDate(theirs.updatedAt),
+                      })}
+                    </div>
+                    <div className="grid gap-1.5 sm:grid-cols-3">
+                      {(['mine', 'theirs', 'both'] as const).map((c) => (
+                        <label key={c} className={radioCard}>
+                          <input
+                            type="radio"
+                            name={`sync-${mine.id}`}
+                            checked={choices[mine.id] === c}
+                            onChange={() => setChoices((x) => ({ ...x, [mine.id]: c }))}
+                          />{' '}
+                          {t(
+                            c === 'mine'
+                              ? 'keepMine'
+                              : c === 'theirs'
+                                ? 'keepTheirs'
+                                : 'keepBothCopies',
+                          )}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </fieldset>
+            )}
+            {changes ? (
+              <Button
+                variant="primary"
+                disabled={busy || plan.conflicts.some((c) => !choices[c.mine.id])}
+                onClick={apply}
+              >
+                {busy ? <Spinner label={t('syncing')} /> : t('syncApply')}
+              </Button>
+            ) : (
+              <Button onClick={close}>{t('done')}</Button>
+            )}
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
 
 export const emptyWallet = (): WalletData => ({
   kind: 'wallet',
