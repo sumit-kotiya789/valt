@@ -1,5 +1,5 @@
 /** Modal flows: verify backup, export, import, settings, new items, generator, other-manager import. */
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import {
   DEFAULT_GENERATOR,
   exportVault,
@@ -10,6 +10,10 @@ import {
   importCsv,
   KDF_PRESETS,
   mergeInto,
+  planSync,
+  applySync,
+  Vault,
+  VaultError,
   openExport,
   parseEnv,
   replaceContent,
@@ -21,10 +25,17 @@ import {
   type ItemKind,
   type KdfPreset,
   type Settings,
-  type Vault,
+  type SyncChoice,
+  type SyncPlan,
   type VerifyReport,
+  bareTitle,
+  itemTags,
+  type CustomData,
+  type CustomField,
+  type WalletData,
 } from '@vault/core';
 import { branding } from '../../../../branding.config.ts';
+import { heera } from '../heera.ts';
 import { languages, setLanguage, t } from '../i18n.ts';
 import { workerKdf } from '../kdf.ts';
 import { stamp, type PickedFile } from '../platform.ts';
@@ -40,10 +51,11 @@ import {
   Spinner,
   Switch,
   cx,
+  fmtDate,
   fmtSize,
   inputCls,
 } from '../ui.tsx';
-import { CopyButton } from './ItemDetail.tsx';
+import { CopyButton, TagInput } from './ItemDetail.tsx';
 import { backupVault, NewPasswordForm, RecoveryKeyView, useThrottle } from './Start.tsx';
 
 /** A radio option as a tappable card. */
@@ -597,7 +609,7 @@ function ThemePicker() {
 }
 
 type SettingsSheet =
-  'password' | 'kdf' | 'recovery' | 'export' | 'import' | 'verify' | 'generator' | null;
+  'password' | 'kdf' | 'recovery' | 'export' | 'import' | 'sync' | 'verify' | 'generator' | null;
 
 /** Full-screen page on phones (slides in from the right), a large card elsewhere. */
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
@@ -640,6 +652,24 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
       <div className="flex flex-col gap-6 pt-2">
         <Group title={t('groupGeneral')}>
           <ThemePicker />
+          <Switch
+            checked={prefs.motion}
+            onChange={(b) => setPrefs({ motion: b })}
+            label={t('oceanMotion')}
+            hint={t('oceanMotionHint')}
+          />
+          <Switch
+            checked={prefs.talk}
+            onChange={(b) => setPrefs({ talk: b })}
+            label={t('heeraTalk')}
+            hint={t('heeraTalkHint')}
+          />
+          <Switch
+            checked={prefs.roam}
+            onChange={(b) => setPrefs({ roam: b })}
+            label={t('heeraRoam')}
+            hint={t('heeraRoamHint')}
+          />
           <label className="flex min-h-14 items-center gap-4 py-2">
             <span className="min-w-0 flex-1 text-base md:text-sm">{t('language')}</span>
             <span className="w-28 shrink-0">
@@ -736,6 +766,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           <NavRow icon="shield" label={t('verifyBackup')} onClick={() => setSheet('verify')} />
           <NavRow icon="download" label={t('exportTitle')} onClick={() => setSheet('export')} />
           <NavRow icon="upload" label={t('importTitle')} onClick={() => setSheet('import')} />
+          <NavRow icon="sync" label={t('syncTitle')} onClick={() => setSheet('sync')} />
           <NavRow
             icon="upload"
             label={t('importOther')}
@@ -767,6 +798,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
       {sheet === 'recovery' && <RecoverySheet onClose={close} />}
       {sheet === 'export' && <ExportDialog onClose={close} />}
       {sheet === 'import' && <ImportDialog onClose={close} />}
+      {sheet === 'sync' && <SyncDialog onClose={close} />}
       {sheet === 'verify' && <VerifyDialog onClose={close} />}
       {sheet === 'generator' && <GeneratorDialog onClose={close} />}
     </Modal>
@@ -971,6 +1003,451 @@ function BrowserStoreToggle() {
 
 // ------------------------------------------------------------------ new item
 
+// ------------------------------------------------------------------ sync
+
+/** Brings in another copy of this vault (from another device). One-sided edits apply by
+ *  themselves; items changed on both sides wait for the user's choice. */
+export function SyncDialog({ onClose }: { onClose: () => void }) {
+  const { platform, session, mutate, save, toast, fail } = useApp();
+  const [file, setFile] = useState<PickedFile | null>(null);
+  const [needPw, setNeedPw] = useState(false);
+  const [pw, setPw] = useState('');
+  const [kf, setKf] = useState<Uint8Array | null>(null);
+  const [other, setOther] = useState<Vault | null>(null);
+  const [plan, setPlan] = useState<SyncPlan | null>(null);
+  const [choices, setChoices] = useState<Record<Id, SyncChoice>>({});
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const th = useThrottle(`sync:${file?.name ?? ''}`);
+
+  const close = () => {
+    void other?.close();
+    onClose();
+  };
+  const opened = (v: Vault) => {
+    setOther(v);
+    setPlan(planSync(session!.vault, v));
+  };
+  const pick = async () => {
+    const f = await platform.pickFile(['vault']);
+    if (!f) return;
+    setFile(f);
+    setErr(null);
+    setNeedPw(false);
+    setBusy(true);
+    try {
+      opened(await session!.vault.openCopy(f.source));
+    } catch (e) {
+      // not a copy of this vault (made from an export): its own password opens it
+      if (e instanceof VaultError && e.code === 'INVALID') setNeedPw(true);
+      else setErr(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const unlockOther = async () => {
+    if (!file || th.wait) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      opened(await Vault.open(file.source, { password: pw, keyfile: kf }, { kdfFn: workerKdf }));
+      th.ok();
+    } catch (e) {
+      th.failed();
+      setErr(errorText(e));
+    } finally {
+      setPw('');
+      setBusy(false);
+    }
+  };
+  const apply = async () => {
+    if (!other || !plan || !session) return;
+    setBusy(true);
+    try {
+      const r = await mutate((v) => applySync(v, other, plan, choices));
+      if (session.loc.inPlace) await save();
+      toast(t('synced', { ...r }), 'success');
+      heera.celebrate('Sync ho gaya! 🌊');
+      setDone(true);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changes = plan
+    ? plan.add.length + plan.update.length + plan.meta.length + plan.conflicts.length
+    : 0;
+  return (
+    <Modal title={t('syncTitle')} onClose={close}>
+      <div className="flex flex-col gap-3">
+        {done ? (
+          <>
+            <p className="text-sm">{t('syncBack')}</p>
+            <Button variant="primary" onClick={close}>
+              {t('done')}
+            </Button>
+          </>
+        ) : !plan ? (
+          <>
+            <p className="text-sm text-muted">{t('syncIntro')}</p>
+            <div className="flex items-center gap-2">
+              <Button variant={needPw ? 'secondary' : 'primary'} disabled={busy} onClick={pick}>
+                <Icon name="sync" /> {t('pickCopy')}
+              </Button>
+              <span className="truncate text-sm">{file?.name}</span>
+            </div>
+            {needPw && (
+              <>
+                <Field label={t('otherPassword')} hint={t('otherPasswordHint')}>
+                  {(id) => <SecretInput id={id} value={pw} onChange={setPw} autoFocus />}
+                </Field>
+                <Button
+                  variant="ghost"
+                  className="self-start"
+                  onClick={async () => {
+                    const f = await platform.pickFile();
+                    if (f) setKf(await f.source.read(0, f.source.size));
+                  }}
+                >
+                  {t('chooseKeyfile')} {kf ? '✓' : ''}
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={!pw || busy || th.wait > 0}
+                  onClick={unlockOther}
+                >
+                  {busy ? <Spinner label={t('unlocking')} /> : t('unlock')}
+                </Button>
+              </>
+            )}
+            {busy && !needPw && <Spinner label={t('unlocking')} />}
+            {err && (
+              <div role="alert" className="text-sm text-danger">
+                {err}
+              </div>
+            )}
+            {th.wait > 0 && (
+              <div className="text-sm text-warn">{t('waitBeforeRetry', { s: th.wait })}</div>
+            )}
+          </>
+        ) : (
+          <>
+            <div
+              role="status"
+              data-testid="sync-summary"
+              className="rounded-lg bg-raised p-3 text-sm"
+            >
+              {changes
+                ? t('syncSummary', {
+                    add: plan.add.length,
+                    update: plan.update.length + plan.meta.length,
+                    conflicts: plan.conflicts.length,
+                  })
+                : t('upToDate')}
+            </div>
+            {plan.conflicts.length > 0 && (
+              <fieldset className="flex flex-col gap-2 text-sm">
+                <legend className="mb-1 font-medium">{t('syncConflicts')}</legend>
+                {plan.conflicts.map(({ mine, theirs }, i) => (
+                  <div
+                    key={mine.id}
+                    style={{ '--i': i } as CSSProperties}
+                    className="rise flex flex-col gap-2 rounded-xl border border-line p-3"
+                  >
+                    <div className="font-medium">
+                      {mine.title}
+                      {theirs.title !== mine.title && ` / ${theirs.title}`}
+                    </div>
+                    <div className="text-xs text-muted">
+                      {t('editedBoth', {
+                        mine: fmtDate(mine.updatedAt),
+                        theirs: fmtDate(theirs.updatedAt),
+                      })}
+                    </div>
+                    <div className="grid gap-1.5 sm:grid-cols-3">
+                      {(['mine', 'theirs', 'both'] as const).map((c) => (
+                        <label key={c} className={radioCard}>
+                          <input
+                            type="radio"
+                            name={`sync-${mine.id}`}
+                            checked={choices[mine.id] === c}
+                            onChange={() => setChoices((x) => ({ ...x, [mine.id]: c }))}
+                          />{' '}
+                          {t(
+                            c === 'mine'
+                              ? 'keepMine'
+                              : c === 'theirs'
+                                ? 'keepTheirs'
+                                : 'keepBothCopies',
+                          )}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </fieldset>
+            )}
+            {changes ? (
+              <Button
+                variant="primary"
+                disabled={busy || plan.conflicts.some((c) => !choices[c.mine.id])}
+                onClick={apply}
+              >
+                {busy ? <Spinner label={t('syncing')} /> : t('syncApply')}
+              </Button>
+            ) : (
+              <Button onClick={close}>{t('done')}</Button>
+            )}
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+export const emptyWallet = (): WalletData => ({
+  kind: 'wallet',
+  network: '',
+  address: '',
+  seed: '',
+  privateKey: '',
+  notes: '',
+});
+
+/** One space between recovery words, whatever was pasted (newlines, numbering gaps). */
+export const tidyWallet = (w: WalletData): WalletData => ({
+  ...w,
+  seed: w.seed.trim().split(/\s+/).filter(Boolean).join(' '),
+});
+
+/** Wallet form: the public part in plain inputs, the secrets masked. Used by new and edit. */
+export function WalletFields({
+  d,
+  onChange,
+}: {
+  d: WalletData;
+  onChange: (p: Partial<WalletData>) => void;
+}) {
+  return (
+    <>
+      <Field label={t('network')}>
+        {(id) => (
+          <Input
+            id={id}
+            list="wallet-networks"
+            placeholder="Ethereum"
+            value={d.network}
+            onChange={(e) => onChange({ network: e.target.value })}
+          />
+        )}
+      </Field>
+      <datalist id="wallet-networks">
+        {[
+          'Bitcoin',
+          'Ethereum',
+          'Solana',
+          'Polygon',
+          'BNB Chain',
+          'Tron',
+          'Cardano',
+          'Litecoin',
+        ].map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+      <Field label={t('address')}>
+        {(id) => (
+          <Input
+            id={id}
+            autoComplete="off"
+            spellCheck={false}
+            className="mono"
+            value={d.address}
+            onChange={(e) => onChange({ address: e.target.value.trim() })}
+          />
+        )}
+      </Field>
+      <Field label={t('seedPhrase')} hint={t('walletHint')}>
+        {(id) => <SecretInput id={id} value={d.seed} onChange={(v) => onChange({ seed: v })} />}
+      </Field>
+      <Field label={t('privateKey')}>
+        {(id) => (
+          <SecretInput id={id} value={d.privateKey} onChange={(v) => onChange({ privateKey: v })} />
+        )}
+      </Field>
+      <Field label={t('notes')}>
+        {(id) => (
+          <textarea
+            id={id}
+            rows={3}
+            className={inputCls}
+            value={d.notes}
+            onChange={(e) => onChange({ notes: e.target.value })}
+          />
+        )}
+      </Field>
+    </>
+  );
+}
+
+/** Name / value / hidden rows. Values are textareas so multi-line secrets (SSH keys) survive
+ *  a paste; hidden ones are drawn as dots. Used by logins and custom items. */
+export function FieldsEditor({
+  fields,
+  onChange,
+}: {
+  fields: CustomField[];
+  onChange: (f: CustomField[]) => void;
+}) {
+  const set = (i: number, p: Partial<CustomField>) =>
+    onChange(fields.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="text-sm font-medium">{t('customFields')}</div>
+      {fields.map((f, i) => (
+        // phones: a small card (name and x, value, hidden); wide screens: one row
+        <div
+          key={i}
+          className="grid grid-cols-[1fr_auto] items-start gap-2 rounded-xl border border-line p-2 md:flex md:border-0 md:p-0"
+        >
+          <Input
+            className="md:min-w-32 md:flex-1"
+            aria-label={t('fieldName')}
+            value={f.name}
+            onChange={(e) => set(i, { name: e.target.value })}
+          />
+          <textarea
+            rows={1}
+            aria-label={t('fieldValue')}
+            autoComplete="off"
+            spellCheck={false}
+            className={cx(
+              inputCls,
+              'mono col-span-2 max-h-48 resize-none field-sizing-content md:min-w-32 md:flex-1',
+              f.hidden && '[-webkit-text-security:disc]',
+            )}
+            value={f.value}
+            onChange={(e) => set(i, { value: e.target.value })}
+          />
+          <span className="col-span-2 md:order-1 md:self-center">
+            <Checkbox checked={f.hidden} onChange={(b) => set(i, { hidden: b })}>
+              {t('hidden')}
+            </Checkbox>
+          </span>
+          <Button
+            variant="ghost"
+            aria-label={t('delete')}
+            className="col-start-2 row-start-1 md:order-2"
+            onClick={() => onChange(fields.filter((_, j) => j !== i))}
+          >
+            <Icon name="x" />
+          </Button>
+        </div>
+      ))}
+      <Button
+        className="self-start"
+        onClick={() => onChange([...fields, { name: '', value: '', hidden: false }])}
+      >
+        <Icon name="plus" /> {t('addField')}
+      </Button>
+    </div>
+  );
+}
+
+/** Starting fields per type name. Picking one only fills an untouched form. */
+const TEMPLATES: Record<string, [name: string, hidden?: true][]> = {
+  'VPS / Server': [
+    ['Host / IP'],
+    ['Port'],
+    ['Username'],
+    ['Password', true],
+    ['SSH private key', true],
+    ['Panel URL'],
+  ],
+  Database: [['Host'], ['Port'], ['Database'], ['Username'], ['Password', true]],
+  'API key': [['Service URL'], ['Key ID'], ['Secret', true]],
+  'Bank account': [
+    ['Bank'],
+    ['Account number'],
+    ['IFSC'],
+    ['Customer ID'],
+    ['Net banking password', true],
+  ],
+  'Wi-Fi': [['Network name'], ['Password', true]],
+  'Software licence': [['Product'], ['Licensed to'], ['Licence key', true]],
+};
+
+export const emptyCustom = (): CustomData => ({
+  kind: 'custom',
+  type: 'VPS / Server',
+  fields: TEMPLATES['VPS / Server']!.map(([name, hidden]) => ({
+    name,
+    value: '',
+    hidden: !!hidden,
+  })),
+  notes: '',
+});
+
+/** Drops template rows left without a value. */
+export const tidyCustom = (c: CustomData): CustomData => ({
+  ...c,
+  type: c.type.trim(),
+  fields: c.fields.filter((f) => f.value.trim()),
+});
+
+/** Custom item form: a free type name (with templates), its fields, notes. New and edit. */
+export function CustomFields({
+  d,
+  onChange,
+}: {
+  d: CustomData;
+  onChange: (p: Partial<CustomData>) => void;
+}) {
+  return (
+    <>
+      <Field label={t('customType')} hint={t('customTypeHint')}>
+        {(id) => (
+          <Input
+            id={id}
+            list="custom-types"
+            value={d.type}
+            onChange={(e) => {
+              const type = e.target.value;
+              const tpl = TEMPLATES[type];
+              const untouched = d.fields.every((f) => !f.value);
+              onChange(
+                tpl && untouched
+                  ? { type, fields: tpl.map(([name, h]) => ({ name, value: '', hidden: !!h })) }
+                  : { type },
+              );
+            }}
+          />
+        )}
+      </Field>
+      <datalist id="custom-types">
+        {Object.keys(TEMPLATES).map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+      <FieldsEditor fields={d.fields} onChange={(fields) => onChange({ fields })} />
+      <Field label={t('notes')}>
+        {(id) => (
+          <textarea
+            id={id}
+            rows={3}
+            className={inputCls}
+            value={d.notes}
+            onChange={(e) => onChange({ notes: e.target.value })}
+          />
+        )}
+      </Field>
+    </>
+  );
+}
+
 export function NewItemDialog({
   kind,
   folderId,
@@ -991,29 +1468,41 @@ export function NewItemDialog({
   const [project, setProject] = useState('');
   const [env, setEnv] = useState('dev');
   const [envText, setEnvText] = useState('');
+  const [wallet, setWallet] = useState(emptyWallet);
+  const [custom, setCustom] = useState(emptyCustom);
+  const [tags, setTags] = useState<string[]>([]);
   const [gen, setGen] = useState(false);
 
   const create = async () => {
     try {
       const it = await mutate((v: Vault) =>
         v.addItem({
-          title: title || (kind === 'env' ? `${project || 'project'} ${env}` : 'Untitled'),
+          // An @word typed into the name becomes a tag.
+          title:
+            bareTitle(title) || (kind === 'env' ? `${project || 'project'} ${env}` : 'Untitled'),
+          tags: itemTags({ title, tags }),
           folderId,
           data:
             kind === 'credential'
               ? { kind, username, password, url, notes: '', totp: '', fields: [] }
               : kind === 'note'
                 ? { kind, markdown: md }
-                : {
-                    kind,
-                    project: project || 'project',
-                    environment: env,
-                    vars: parseEnv(envText),
-                  },
+                : kind === 'wallet'
+                  ? tidyWallet(wallet)
+                  : kind === 'custom'
+                    ? tidyCustom(custom)
+                    : {
+                        kind,
+                        project: project || 'project',
+                        environment: env,
+                        vars: parseEnv(envText),
+                      },
         }),
       );
       setPassword('');
       setEnvText('');
+      setWallet(emptyWallet());
+      setCustom(emptyCustom());
       onCreated(it.id);
       onClose();
     } catch (e) {
@@ -1024,7 +1513,15 @@ export function NewItemDialog({
   return (
     <Modal
       title={
-        kind === 'credential' ? t('newCredential') : kind === 'note' ? t('newNote') : t('newEnv')
+        kind === 'credential'
+          ? t('newCredential')
+          : kind === 'note'
+            ? t('newNote')
+            : kind === 'wallet'
+              ? t('newWallet')
+              : kind === 'custom'
+                ? t('newCustom')
+                : t('newEnv')
       }
       onClose={onClose}
     >
@@ -1036,9 +1533,22 @@ export function NewItemDialog({
         }}
       >
         {kind !== 'env' && (
-          <Field label={t('title')}>
-            {(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} />}
+          <Field label={kind === 'wallet' ? t('walletLabel') : t('title')}>
+            {(id) => (
+              <Input
+                id={id}
+                placeholder={kind === 'custom' ? 'Hostinger VPS' : undefined}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            )}
           </Field>
+        )}
+        {kind === 'custom' && (
+          <CustomFields d={custom} onChange={(p) => setCustom((c) => ({ ...c, ...p }))} />
+        )}
+        {kind === 'wallet' && (
+          <WalletFields d={wallet} onChange={(p) => setWallet((w) => ({ ...w, ...p }))} />
         )}
         {kind === 'credential' && (
           <>
@@ -1120,6 +1630,9 @@ export function NewItemDialog({
             </Button>
           </>
         )}
+        <Field label={t('tags')}>
+          {(id) => <TagInput id={id} value={tags} onChange={setTags} />}
+        </Field>
         <Button type="submit" variant="primary">
           {t('save')}
         </Button>

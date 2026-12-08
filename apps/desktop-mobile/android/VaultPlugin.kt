@@ -95,6 +95,13 @@ class ClipArgs {
   var channel: String = "Clipboard"
 }
 
+@InvokeArg
+class ShareArgs {
+  var uri: String = ""
+  /** Share sheet title, in the UI language. */
+  var title: String = ""
+}
+
 /** Marks clips this app put on the clipboard. */
 private const val OURS = "app.vaultshell.secret"
 
@@ -378,6 +385,35 @@ class VaultPlugin(private val activity: Activity) : Plugin(activity) {
       activity.stopService(Intent(activity, ClipClearService::class.java))
       clearClip(activity)
       invoke.resolve()
+    }
+  }
+
+  // ---------------------------------------------------------------- share
+  /**
+   * Share sheet for the vault document, so it can go to another device for an offline sync
+   * (Quick Share, Bluetooth, a cable). The file is encrypted; read access is passed on for
+   * this one document only.
+   */
+  @Command
+  fun share(invoke: Invoke) {
+    val a = invoke.parseArgs(ShareArgs::class.java)
+    activity.runOnUiThread {
+      try {
+        val uri = Uri.parse(a.uri)
+        val send =
+          Intent(Intent.ACTION_SEND).apply {
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri("", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          }
+        activity.startActivity(
+          Intent.createChooser(send, a.title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        )
+        invoke.resolve()
+      } catch (_: Exception) {
+        invoke.reject("could not share")
+      }
     }
   }
 

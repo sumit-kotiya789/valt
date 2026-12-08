@@ -10,11 +10,12 @@ export const branding = {
   /** Reverse-DNS id for desktop/Android packages. Change before first release; changing later breaks upgrades. */
   identifier: 'dev.local.vault',
   /** Placeholder logo: any square SVG works. Keep it self-contained (no external refs). */
+  /** Heera the sea turtle; the plate on his shell is a diamond with a keyhole. */
   logoSvg:
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#4f46e5"/><path d="M32 14l14 6v10c0 9-6 17-14 20-8-3-14-11-14-20V20z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/><circle cx="32" cy="31" r="4" fill="#fff"/><path d="M32 35v7" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0e7490"/><path d="M15 41q-5 6-3 11q6-2 9-9zM41 42q7 4 8 10q-7-1-11-8z" fill="#86efac"/><circle cx="51" cy="32" r="7.5" fill="#86efac"/><circle cx="53.5" cy="30.5" r="1.6" fill="#0b2530"/><path d="M8 42C9 24 20 14 31 14S53 24 54 42Q31 48 8 42z" fill="#2dd4bf" stroke="#0b5e57" stroke-width="2.5"/><path d="M31 19l8 9-8 12-8-12z" fill="#a5f3fc" stroke="#0e7490" stroke-width="2"/><circle cx="31" cy="27" r="2.6" fill="#0e7490"/><path d="M29.8 28.6h2.4l.8 5h-4z" fill="#0e7490"/></svg>',
   colors: {
-    primary: '#4f46e5',
-    primaryHover: '#4338ca',
+    primary: '#0e7490',
+    primaryHover: '#155e75',
     danger: '#dc2626',
     warning: '#d97706',
     success: '#16a34a',

@@ -143,6 +143,7 @@ pub fn run() {
             files::ext_create,
             files::ext_launch,
             files::ext_wipe,
+            files::vault_share,
             bio::bio_available,
             bio::bio_enabled,
             bio::bio_store,

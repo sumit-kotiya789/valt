@@ -20,6 +20,8 @@ import {
 } from 'react';
 import {
   allTags,
+  bareTitle,
+  itemTags,
   searchItems,
   type Folder,
   type Id,
@@ -29,6 +31,7 @@ import {
   type Vault,
 } from '@vault/core';
 import { branding } from '../../../../branding.config.ts';
+import { heera } from '../heera.ts';
 import { t } from '../i18n.ts';
 import { streamChunks } from '../platform.ts';
 import { useApp } from '../state.tsx';
@@ -37,11 +40,12 @@ import {
   ExportDialog,
   GeneratorDialog,
   ImportDialog,
+  SyncDialog,
   NewItemDialog,
   SettingsDialog,
   VerifyDialog,
 } from './Dialogs.tsx';
-import { ItemDetail, KIND_ICON, KIND_TILE } from './ItemDetail.tsx';
+import { ItemDetail, ItemTile, KIND_ICON, KIND_TILE, TagChips, tagStyle } from './ItemDetail.tsx';
 import { backupVault, Logo } from './Start.tsx';
 
 type View =
@@ -55,9 +59,12 @@ type DialogName =
   | 'credential'
   | 'note'
   | 'env'
+  | 'wallet'
+  | 'custom'
   | 'settings'
   | 'export'
   | 'import'
+  | 'sync'
   | 'verify'
   | 'generator'
   | 'folder'
@@ -74,6 +81,8 @@ const CHIPS: View[] = [
   { type: 'favorites' },
   { type: 'kind', id: 'credential' },
   { type: 'kind', id: 'env' },
+  { type: 'kind', id: 'wallet' },
+  { type: 'kind', id: 'custom' },
   { type: 'kind', id: 'note' },
   { type: 'kind', id: 'file' },
   { type: 'expiring' },
@@ -286,7 +295,7 @@ export function Main() {
       let act: (() => void) | null = null;
       if (mod && k === 'k') act = () => searchRef.current?.focus();
       else if (mod && k === 's') act = () => void save();
-      else if (mod && k === 'l') act = () => void lock();
+      else if (mod && k === 'l') act = () => lockFx(innerWidth / 2, innerHeight / 2);
       else if (!typing && !dialog && k === 'n') act = () => setDialog('credential');
       else if (!typing && !dialog && e.key === 'Delete') act = () => void trashSelected();
       if (act) {
@@ -308,12 +317,21 @@ export function Main() {
         ? t('lastBackupToday')
         : t('lastBackup', { n: days });
 
+  /** Lock with a show: the glass breaks from (x, y) and Heera ducks into his shell. */
+  const lockFx = (x: number, y: number) => {
+    heera.shatter(x, y);
+    heera.flash('hide', 2600);
+    heera.say('Tijori band. Bye Malik! 👋', 2600);
+    void lock();
+  };
+
   const doBackup = async () => {
     try {
       if (await backupVault(platform, vault)) {
         await mutate(() => {});
         await save();
         toast(t('backupDone'), 'success');
+        heera.celebrate('Backup ho gaya! 💎');
       }
     } catch (e) {
       fail(e);
@@ -402,7 +420,7 @@ export function Main() {
               aria-pressed={on}
               onClick={() => setView(c)}
               className={cx(
-                'pressable h-9 shrink-0 rounded-full px-4 text-sm font-medium',
+                'pressable ripple h-9 shrink-0 rounded-full px-4 text-sm font-medium',
                 on ? 'bg-brand text-white' : 'border border-line bg-surface text-muted',
               )}
             >
@@ -443,7 +461,7 @@ export function Main() {
       {/* top bar (phones: menu, a title that appears once the large one scrolls away, lock) */}
       <header
         className={cx(
-          'flex items-center gap-1 px-1.5 py-1 md:gap-2 md:border-b md:border-line md:px-3 md:py-2',
+          'flex items-center gap-1 bg-canvas/85 px-1.5 py-1 md:gap-2 md:border-b md:border-line md:px-3 md:py-2',
           selected && 'max-md:hidden',
         )}
       >
@@ -502,18 +520,24 @@ export function Main() {
         )}
         <Button
           variant="ghost"
-          className="max-md:hidden"
+          className="group/gear max-md:hidden"
           aria-label={t('settings')}
           onClick={() => setDialog('settings')}
         >
-          <Icon name="gear" />
+          <Icon
+            name="gear"
+            className="transition-[rotate] duration-(--dur-slow) group-hover/gear:rotate-90"
+          />
         </Button>
         <Button
           variant="ghost"
           className="min-w-12"
           aria-label={t('lock')}
           data-testid="lock"
-          onClick={() => void lock()}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            lockFx(r.left + r.width / 2, r.top + r.height / 2);
+          }}
         >
           <Icon name="lock" className="size-5 md:size-4" />
         </Button>
@@ -530,7 +554,7 @@ export function Main() {
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-60 shrink-0 overflow-auto border-r border-line md:block">
+        <aside className="hidden w-60 shrink-0 overflow-auto border-r border-line bg-canvas/85 md:block">
           {sidebar}
         </aside>
         <Drawer open={drawer} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)}>
@@ -540,7 +564,7 @@ export function Main() {
         <section
           aria-label={t('items', { n: items.length })}
           className={cx(
-            'relative flex min-w-0 flex-1 flex-col md:border-r md:border-line lg:max-w-md',
+            'relative flex min-w-0 flex-1 flex-col bg-canvas/85 md:border-r md:border-line lg:max-w-md',
             selected && 'hidden lg:flex',
           )}
           onDragOver={(e) => {
@@ -663,10 +687,7 @@ export function Main() {
               </div>
             </ViewTransition>
           ) : (
-            <div className="flex h-full flex-col items-center justify-center p-6 text-sm text-muted">
-              <EmptyArt icon="key" />
-              <p className="mt-4">{t('selectSomething')}</p>
-            </div>
+            <Dashboard onView={setView} onSelect={select} />
           )}
         </section>
       </div>
@@ -757,7 +778,11 @@ export function Main() {
           </div>
         </Modal>
       )}
-      {(dialog === 'credential' || dialog === 'note' || dialog === 'env') && (
+      {(dialog === 'credential' ||
+        dialog === 'note' ||
+        dialog === 'env' ||
+        dialog === 'wallet' ||
+        dialog === 'custom') && (
         <NewItemDialog
           kind={dialog}
           folderId={currentFolder}
@@ -770,6 +795,7 @@ export function Main() {
         <ExportDialog onClose={() => setDialog(null)} folderId={currentFolder} itemId={selected} />
       )}
       {dialog === 'import' && <ImportDialog onClose={() => setDialog(null)} />}
+      {dialog === 'sync' && <SyncDialog onClose={() => setDialog(null)} />}
       {dialog === 'verify' && <VerifyDialog onClose={() => setDialog(null)} />}
       {dialog === 'generator' && <GeneratorDialog onClose={() => setDialog(null)} />}
       {dialog === 'folder' && (
@@ -784,7 +810,7 @@ function NewMenu({ onPick, onFolder }: { onPick: (k: ItemKind) => void; onFolder
   const [open, setOpen] = useState(false);
   useBackLayer(open, () => setOpen(false));
   const entries = [
-    ...(['credential', 'env', 'note', 'file'] as const).map(
+    ...(['credential', 'wallet', 'custom', 'env', 'note', 'file'] as const).map(
       (k) =>
         [
           k === 'file' ? t('addFiles') : t(`kind_${k}`),
@@ -834,11 +860,14 @@ function NewMenu({ onPick, onFolder }: { onPick: (k: ItemKind) => void; onFolder
               role="menuitem"
               type="button"
               style={{ '--i': i } as CSSProperties}
-              className="rise flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left text-sm font-medium hover:bg-raised active:bg-raised md:min-h-9"
+              className="rise ripple group flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left text-sm font-medium hover:bg-raised active:bg-raised md:min-h-9"
               onClick={run}
             >
               <span
-                className={cx('grid size-8 place-items-center rounded-lg md:size-7', tile)}
+                className={cx(
+                  'grid size-8 place-items-center rounded-lg transition-[scale,rotate] group-hover:scale-110 group-hover:-rotate-6 md:size-7',
+                  tile,
+                )}
                 aria-hidden
               >
                 <Icon name={icon} />
@@ -938,6 +967,17 @@ function subtitle(it: Item): string {
       return `${d.project} · ${d.environment} · ${d.vars.length}`;
     case 'note':
       return d.markdown.split('\n')[0]?.slice(0, 80) ?? '';
+    case 'custom': {
+      const first = d.fields.find((f) => !f.hidden && f.value)?.value.split('\n')[0];
+      return [d.type, first].filter(Boolean).join(' · ');
+    }
+    case 'wallet': {
+      const a =
+        d.address.length > 18 ? `${d.address.slice(0, 8)}…${d.address.slice(-6)}` : d.address;
+      return [d.network, a].filter(Boolean).join(' · ');
+    }
+    default:
+      return '';
   }
 }
 
@@ -1146,7 +1186,6 @@ function Row({
     g.current = null;
   };
 
-  const kind = it.data.kind;
   return (
     <div style={style} className="overflow-hidden">
       <div
@@ -1203,24 +1242,21 @@ function Row({
             to?.querySelector<HTMLElement>('[role=option]')?.focus();
           }}
           className={cx(
-            'group relative flex h-full cursor-pointer items-center gap-3 px-4 select-none active:bg-raised md:px-3',
+            'group ripple relative flex h-full cursor-pointer items-center gap-3 px-4 select-none active:bg-raised md:px-3',
             selected
               ? 'bg-[color-mix(in_oklab,var(--brand)_14%,var(--canvas))]'
               : 'bg-canvas hover:bg-raised',
           )}
         >
-          <span
-            aria-hidden
-            className={cx(
-              'grid size-11 shrink-0 place-items-center rounded-2xl transition-[scale] group-active:scale-90 md:size-9 md:rounded-xl',
-              KIND_TILE[kind],
-            )}
-          >
-            <Icon name={KIND_ICON[kind]} className="size-5 md:size-4" />
-          </span>
+          <ItemTile
+            item={it}
+            className="size-11 rounded-2xl transition-[scale,rotate] group-hover:scale-105 group-hover:-rotate-3 group-active:scale-90 md:size-9 md:rounded-xl"
+            iconClass="size-5 md:size-4"
+          />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 text-base font-medium md:text-sm">
-              <span className="truncate">{it.title}</span>
+              <span className="truncate">{bareTitle(it.title)}</span>
+              <TagChips item={it} max={2} className="max-w-[45%]" />
               {it.favorite && (
                 <Icon name="star" className="size-3.5 shrink-0 fill-current text-warn" />
               )}
@@ -1276,9 +1312,10 @@ function Sidebar({
   onNewFolder: () => void;
   openDialog: (d: DialogName) => void;
 }) {
-  const { session, rev, mutate, confirm } = useApp();
+  const { session, rev, mutate, confirm, save, fail, platform } = useApp();
   const idx = session!.vault.index;
   const tags = useMemo(() => allTags(idx), [idx, rev]);
+  const tagCount = useMemo(() => tagCounts(Object.values(idx.items)), [idx, rev]);
   const projects = useMemo(
     () =>
       [
@@ -1314,19 +1351,27 @@ function Sidebar({
     v,
     icon,
     label,
+    count,
     ...rest
-  }: { v: View; icon: string; label: string } & Record<string, unknown>) => (
+  }: { v: View; icon: string; label: string; count?: number } & Record<string, unknown>) => (
     <button
       type="button"
       onClick={() => setView(v)}
       aria-current={is(v) ? 'page' : undefined}
       className={cx(
-        'flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-base md:min-h-8 md:gap-2 md:rounded-lg md:px-2 md:text-sm',
+        'ripple group/row flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-base md:min-h-8 md:gap-2 md:rounded-lg md:px-2 md:text-sm',
         is(v) ? 'bg-brand/15 font-medium text-brand-fg' : 'hover:bg-raised active:bg-raised',
       )}
       {...rest}
     >
-      <Icon name={icon} className="size-5 md:size-4" /> <span className="truncate">{label}</span>
+      <Icon
+        name={icon}
+        className="size-5 transition-[translate,scale] group-hover/row:translate-x-0.5 group-hover/row:scale-110 md:size-4"
+      />{' '}
+      <span className="truncate">{label}</span>
+      {count !== undefined && (
+        <span className="ml-auto text-xs text-muted tabular-nums">{count}</span>
+      )}
     </button>
   );
 
@@ -1386,7 +1431,7 @@ function Sidebar({
         <h3 className="mb-1 px-3 text-xs font-semibold tracking-wide text-muted uppercase md:px-2">
           {t('types')}
         </h3>
-        {(['credential', 'env', 'note', 'file'] as const).map((k) => (
+        {(['credential', 'wallet', 'custom', 'env', 'note', 'file'] as const).map((k) => (
           <Row key={k} v={{ type: 'kind', id: k }} icon={KIND_ICON[k]} label={t(`kind_${k}`)} />
         ))}
       </div>
@@ -1426,44 +1471,189 @@ function Sidebar({
             {t('tags')}
           </h3>
           {tags.map((tg) => (
-            <Row key={tg} v={{ type: 'tag', id: tg }} icon="tag" label={tg} />
+            <Row
+              key={tg}
+              v={{ type: 'tag', id: tg }}
+              icon="tag"
+              label={tg}
+              count={tagCount.get(tg.toLowerCase())}
+            />
           ))}
         </div>
       )}
       <div>
         <Row v={{ type: 'trash' }} icon="trash" label={t('trash')} />
       </div>
-      <div className="flex flex-col gap-1 border-t border-line pt-2">
-        <Button
-          variant="ghost"
-          className="justify-start gap-3 md:gap-1.5"
-          onClick={() => openDialog('export')}
-        >
-          <Icon name="download" /> {t('exportTitle')}
-        </Button>
-        <Button
-          variant="ghost"
-          className="justify-start gap-3 md:gap-1.5"
-          onClick={() => openDialog('import')}
-        >
-          <Icon name="upload" /> {t('importTitle')}
-        </Button>
-        <Button
-          variant="ghost"
-          className="justify-start gap-3 md:gap-1.5"
-          onClick={() => openDialog('verify')}
-        >
-          <Icon name="shield" /> {t('verifyBackup')}
-        </Button>
-        <Button
-          variant="ghost"
-          className="justify-start gap-3 md:gap-1.5"
-          onClick={() => openDialog('generator')}
-        >
-          <Icon name="key" /> {t('generator')}
-        </Button>
-      </div>
+      <details className="group/tools border-t border-line pt-2">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-xl px-3 text-xs font-semibold tracking-wide text-muted uppercase select-none hover:bg-raised md:min-h-8 md:px-2 [&::-webkit-details-marker]:hidden">
+          <Icon name="tools" />
+          {t('tools')}
+          <Icon name="chevron" className="ml-auto transition-[rotate] group-open/tools:rotate-90" />
+        </summary>
+        <div className="flex flex-col gap-1 pt-1">
+          {session!.loc.share && (
+            <Button
+              variant="ghost"
+              className="justify-start gap-3 md:gap-1.5"
+              onClick={async () => {
+                // save first, so the copy that leaves is the current one
+                if (session!.vault.dirty && !(await save())) return;
+                await session!.loc.share!().catch(fail);
+              }}
+            >
+              <Icon name={platform.kind === 'android' ? 'upload' : 'folder'} />{' '}
+              {t(platform.kind === 'android' ? 'shareVault' : 'showVaultFile')}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            className="justify-start gap-3 md:gap-1.5"
+            onClick={() => openDialog('export')}
+          >
+            <Icon name="download" /> {t('exportTitle')}
+          </Button>
+          <Button
+            variant="ghost"
+            className="justify-start gap-3 md:gap-1.5"
+            onClick={() => openDialog('import')}
+          >
+            <Icon name="upload" /> {t('importTitle')}
+          </Button>
+          <Button
+            variant="ghost"
+            className="justify-start gap-3 md:gap-1.5"
+            onClick={() => openDialog('sync')}
+          >
+            <Icon name="sync" /> {t('syncTitle')}
+          </Button>
+          <Button
+            variant="ghost"
+            className="justify-start gap-3 md:gap-1.5"
+            onClick={() => openDialog('verify')}
+          >
+            <Icon name="shield" /> {t('verifyBackup')}
+          </Button>
+          <Button
+            variant="ghost"
+            className="justify-start gap-3 md:gap-1.5"
+            onClick={() => openDialog('generator')}
+          >
+            <Icon name="key" /> {t('generator')}
+          </Button>
+        </div>
+      </details>
     </nav>
+  );
+}
+
+/** Items per tag (title @mentions included), keyed lower-case. Trash not counted. */
+function tagCounts(items: Item[]) {
+  const m = new Map<string, number>();
+  for (const it of items)
+    if (it.deletedAt === undefined)
+      for (const tg of itemTags(it)) m.set(tg.toLowerCase(), (m.get(tg.toLowerCase()) ?? 0) + 1);
+  return m;
+}
+
+/** Home on wide screens, where the detail pane would sit empty: open water for Heera on top,
+ *  and cards to jump to a type, a recent item or a tag. */
+function Dashboard({
+  onView,
+  onSelect,
+}: {
+  onView: (v: View) => void;
+  onSelect: (id: Id) => void;
+}) {
+  const { session, rev } = useApp();
+  const idx = session!.vault.index;
+  const { live, recent, kinds, tags } = useMemo(() => {
+    const live = Object.values(idx.items).filter((i) => i.deletedAt === undefined);
+    const count = tagCounts(live);
+    return {
+      live,
+      recent: [...live].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5),
+      kinds: (['credential', 'wallet', 'custom', 'env', 'note', 'file'] as const)
+        .map((k) => [k, live.filter((i) => i.data.kind === k).length] as const)
+        .filter(([, n]) => n > 0),
+      tags: allTags(idx).map((tg) => [tg, count.get(tg.toLowerCase()) ?? 0] as const),
+    };
+  }, [idx, rev]);
+  const card = 'rise rounded-2xl border border-line bg-surface/90 p-4';
+  const head = 'mb-3 text-xs font-semibold tracking-wide text-muted uppercase';
+  return (
+    <div data-sea className="flex min-h-full flex-col gap-4 p-6">
+      <div data-sea data-heera-home className="flex min-h-56 flex-1 items-end justify-end">
+        <div className="rise text-right">
+          <h2 className="text-2xl font-bold tracking-tight">{t('dashHello')}</h2>
+          <p className="text-sm text-muted">{t('dashCount', { n: live.length })}</p>
+        </div>
+      </div>
+      <div className="grid gap-4 xl:grid-cols-2">
+        <section className={card} style={{ '--i': 1 } as CSSProperties}>
+          <h3 className={head}>{t('dashTypes')}</h3>
+          <div className="grid grid-cols-2 gap-2">
+            {kinds.map(([k, n]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => onView({ type: 'kind', id: k })}
+                className="pressable ripple flex items-center gap-2 rounded-xl p-2 text-left hover:bg-raised"
+              >
+                <span className={cx('grid size-9 place-items-center rounded-xl', KIND_TILE[k])}>
+                  <Icon name={KIND_ICON[k]} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-lg leading-tight font-semibold tabular-nums">
+                    {n}
+                  </span>
+                  <span className="block truncate text-xs text-muted">{t(`chip_${k}`)}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className={card} style={{ '--i': 2 } as CSSProperties}>
+          <h3 className={head}>{t('dashRecent')}</h3>
+          <ul className="flex flex-col">
+            {recent.map((it) => (
+              <li key={it.id}>
+                <button
+                  type="button"
+                  onClick={() => onSelect(it.id)}
+                  className="pressable ripple flex w-full items-center gap-3 rounded-xl p-1.5 text-left hover:bg-raised"
+                >
+                  <ItemTile item={it} className="size-8 rounded-lg" iconClass="size-4" />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                    {bareTitle(it.title)}
+                  </span>
+                  <span className="text-[11px] text-muted">
+                    {fmtDate(it.updatedAt).split(',')[0]}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+        {tags.length > 0 && (
+          <section className={cx(card, 'xl:col-span-2')} style={{ '--i': 3 } as CSSProperties}>
+            <h3 className={head}>{t('tags')}</h3>
+            <div className="flex flex-wrap gap-2">
+              {tags.map(([tg, n]) => (
+                <button
+                  key={tg}
+                  type="button"
+                  onClick={() => onView({ type: 'tag', id: tg })}
+                  className="pressable rounded-lg px-2.5 py-1 text-sm font-medium"
+                  style={tagStyle(tg)}
+                >
+                  {tg} <span className="opacity-70 tabular-nums">{n}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
   );
 }
 

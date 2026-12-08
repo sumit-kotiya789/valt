@@ -57,6 +57,7 @@ import {
   type ItemData,
   type Settings,
   type VaultIndex,
+  type Version,
 } from './model.ts';
 import { checkPassword } from './password.ts';
 import { getSodium, randomBytes, sodium, wipe } from './sodium.ts';
@@ -208,6 +209,22 @@ export class Vault {
   ): Promise<Vault> {
     const v = await Vault.load(src, opts);
     await v.unlock(creds);
+    return v;
+  }
+
+  /**
+   * Opens another copy of this same vault (say, carried over from another device) with the key
+   * unlocked here, so no password is asked. The copy's MACs are still checked. Throws
+   * INVALID 'different vault' when it is not a copy of this vault.
+   */
+  async openCopy(src: ByteSource, opts: { staging?: Staging } = {}): Promise<Vault> {
+    if (!this.vk) throw new VaultError('LOCKED');
+    const v = await Vault.load(src, opts);
+    const a = v.header.vaultId;
+    const b = this.header.vaultId;
+    if (a.length !== b.length || a.some((x, i) => x !== b[i]))
+      throw new VaultError('INVALID', 'different vault');
+    await v.unlock({ vaultKey: this.vk });
     return v;
   }
 
@@ -504,7 +521,8 @@ export class Vault {
   }
 
   /** Marks blobs no item version references as orphaned (dropped on compaction). */
-  private refreshOrphans(): void {
+  /** Flags blobs no item or version uses any more (dropped by compaction). */
+  refreshOrphans(): void {
     const used = new Set<Id>();
     for (const it of Object.values(this.index.items)) {
       if (it.data.kind === 'file') used.add(it.data.blobId);
@@ -596,11 +614,7 @@ export class Vault {
         data: it.data,
         ...(o.note ? { note: o.note } : {}),
       });
-      const max = Math.max(1, this.index.settings.maxVersions);
-      if (it.history.length > max) {
-        it.history.length = max;
-        this.refreshOrphans();
-      }
+      this.trimHistory(it);
     }
     if ('expiresAt' in patch && patch.expiresAt === undefined) delete it.expiresAt;
     const { data, ...rest } = patch;
@@ -636,6 +650,23 @@ export class Vault {
     const v = it.history.find((h) => h.at === at);
     if (!v) throw new VaultError('NOT_FOUND', 'version');
     return this.updateItem(id, { data: v.data, title: v.title }, { note: 'restored' });
+  }
+
+  /** Records a version that was never current here (the other side of a sync conflict). */
+  addVersion(id: Id, v: Version, now = Date.now()): void {
+    const it = this.item(id);
+    it.history.unshift(v);
+    this.trimHistory(it);
+    it.updatedAt = Math.max(now, it.updatedAt + 1);
+    this.dirty++;
+  }
+
+  private trimHistory(it: Item): void {
+    const max = Math.max(1, this.index.settings.maxVersions);
+    if (it.history.length > max) {
+      it.history.length = max;
+      this.refreshOrphans();
+    }
   }
 
   trashItem(id: Id, now = Date.now()): void {

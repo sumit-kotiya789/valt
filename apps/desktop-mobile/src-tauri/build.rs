@@ -30,6 +30,7 @@ fn vault_app_commands() -> &'static [&'static str] {
         "ext_create",
         "ext_launch",
         "ext_wipe",
+        "vault_share",
         "bio_available",
         "bio_enabled",
         "bio_store",
