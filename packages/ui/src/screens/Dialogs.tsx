@@ -28,9 +28,14 @@ import {
   type SyncChoice,
   type SyncPlan,
   type VerifyReport,
+  bareTitle,
+  itemTags,
+  type CustomData,
+  type CustomField,
   type WalletData,
 } from '@vault/core';
 import { branding } from '../../../../branding.config.ts';
+import { heera } from '../heera.ts';
 import { languages, setLanguage, t } from '../i18n.ts';
 import { workerKdf } from '../kdf.ts';
 import { stamp, type PickedFile } from '../platform.ts';
@@ -50,7 +55,7 @@ import {
   fmtSize,
   inputCls,
 } from '../ui.tsx';
-import { CopyButton } from './ItemDetail.tsx';
+import { CopyButton, TagInput } from './ItemDetail.tsx';
 import { backupVault, NewPasswordForm, RecoveryKeyView, useThrottle } from './Start.tsx';
 
 /** A radio option as a tappable card. */
@@ -647,6 +652,24 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
       <div className="flex flex-col gap-6 pt-2">
         <Group title={t('groupGeneral')}>
           <ThemePicker />
+          <Switch
+            checked={prefs.motion}
+            onChange={(b) => setPrefs({ motion: b })}
+            label={t('oceanMotion')}
+            hint={t('oceanMotionHint')}
+          />
+          <Switch
+            checked={prefs.talk}
+            onChange={(b) => setPrefs({ talk: b })}
+            label={t('heeraTalk')}
+            hint={t('heeraTalkHint')}
+          />
+          <Switch
+            checked={prefs.roam}
+            onChange={(b) => setPrefs({ roam: b })}
+            label={t('heeraRoam')}
+            hint={t('heeraRoamHint')}
+          />
           <label className="flex min-h-14 items-center gap-4 py-2">
             <span className="min-w-0 flex-1 text-base md:text-sm">{t('language')}</span>
             <span className="w-28 shrink-0">
@@ -1045,6 +1068,7 @@ export function SyncDialog({ onClose }: { onClose: () => void }) {
       const r = await mutate((v) => applySync(v, other, plan, choices));
       if (session.loc.inPlace) await save();
       toast(t('synced', { ...r }), 'success');
+      heera.celebrate('Sync ho gaya! 🌊');
       setDone(true);
     } catch (e) {
       fail(e);
@@ -1269,6 +1293,161 @@ export function WalletFields({
   );
 }
 
+/** Name / value / hidden rows. Values are textareas so multi-line secrets (SSH keys) survive
+ *  a paste; hidden ones are drawn as dots. Used by logins and custom items. */
+export function FieldsEditor({
+  fields,
+  onChange,
+}: {
+  fields: CustomField[];
+  onChange: (f: CustomField[]) => void;
+}) {
+  const set = (i: number, p: Partial<CustomField>) =>
+    onChange(fields.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="text-sm font-medium">{t('customFields')}</div>
+      {fields.map((f, i) => (
+        // phones: a small card (name and x, value, hidden); wide screens: one row
+        <div
+          key={i}
+          className="grid grid-cols-[1fr_auto] items-start gap-2 rounded-xl border border-line p-2 md:flex md:border-0 md:p-0"
+        >
+          <Input
+            className="md:min-w-32 md:flex-1"
+            aria-label={t('fieldName')}
+            value={f.name}
+            onChange={(e) => set(i, { name: e.target.value })}
+          />
+          <textarea
+            rows={1}
+            aria-label={t('fieldValue')}
+            autoComplete="off"
+            spellCheck={false}
+            className={cx(
+              inputCls,
+              'mono col-span-2 max-h-48 resize-none field-sizing-content md:min-w-32 md:flex-1',
+              f.hidden && '[-webkit-text-security:disc]',
+            )}
+            value={f.value}
+            onChange={(e) => set(i, { value: e.target.value })}
+          />
+          <span className="col-span-2 md:order-1 md:self-center">
+            <Checkbox checked={f.hidden} onChange={(b) => set(i, { hidden: b })}>
+              {t('hidden')}
+            </Checkbox>
+          </span>
+          <Button
+            variant="ghost"
+            aria-label={t('delete')}
+            className="col-start-2 row-start-1 md:order-2"
+            onClick={() => onChange(fields.filter((_, j) => j !== i))}
+          >
+            <Icon name="x" />
+          </Button>
+        </div>
+      ))}
+      <Button
+        className="self-start"
+        onClick={() => onChange([...fields, { name: '', value: '', hidden: false }])}
+      >
+        <Icon name="plus" /> {t('addField')}
+      </Button>
+    </div>
+  );
+}
+
+/** Starting fields per type name. Picking one only fills an untouched form. */
+const TEMPLATES: Record<string, [name: string, hidden?: true][]> = {
+  'VPS / Server': [
+    ['Host / IP'],
+    ['Port'],
+    ['Username'],
+    ['Password', true],
+    ['SSH private key', true],
+    ['Panel URL'],
+  ],
+  Database: [['Host'], ['Port'], ['Database'], ['Username'], ['Password', true]],
+  'API key': [['Service URL'], ['Key ID'], ['Secret', true]],
+  'Bank account': [
+    ['Bank'],
+    ['Account number'],
+    ['IFSC'],
+    ['Customer ID'],
+    ['Net banking password', true],
+  ],
+  'Wi-Fi': [['Network name'], ['Password', true]],
+  'Software licence': [['Product'], ['Licensed to'], ['Licence key', true]],
+};
+
+export const emptyCustom = (): CustomData => ({
+  kind: 'custom',
+  type: 'VPS / Server',
+  fields: TEMPLATES['VPS / Server']!.map(([name, hidden]) => ({
+    name,
+    value: '',
+    hidden: !!hidden,
+  })),
+  notes: '',
+});
+
+/** Drops template rows left without a value. */
+export const tidyCustom = (c: CustomData): CustomData => ({
+  ...c,
+  type: c.type.trim(),
+  fields: c.fields.filter((f) => f.value.trim()),
+});
+
+/** Custom item form: a free type name (with templates), its fields, notes. New and edit. */
+export function CustomFields({
+  d,
+  onChange,
+}: {
+  d: CustomData;
+  onChange: (p: Partial<CustomData>) => void;
+}) {
+  return (
+    <>
+      <Field label={t('customType')} hint={t('customTypeHint')}>
+        {(id) => (
+          <Input
+            id={id}
+            list="custom-types"
+            value={d.type}
+            onChange={(e) => {
+              const type = e.target.value;
+              const tpl = TEMPLATES[type];
+              const untouched = d.fields.every((f) => !f.value);
+              onChange(
+                tpl && untouched
+                  ? { type, fields: tpl.map(([name, h]) => ({ name, value: '', hidden: !!h })) }
+                  : { type },
+              );
+            }}
+          />
+        )}
+      </Field>
+      <datalist id="custom-types">
+        {Object.keys(TEMPLATES).map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+      <FieldsEditor fields={d.fields} onChange={(fields) => onChange({ fields })} />
+      <Field label={t('notes')}>
+        {(id) => (
+          <textarea
+            id={id}
+            rows={3}
+            className={inputCls}
+            value={d.notes}
+            onChange={(e) => onChange({ notes: e.target.value })}
+          />
+        )}
+      </Field>
+    </>
+  );
+}
+
 export function NewItemDialog({
   kind,
   folderId,
@@ -1290,13 +1469,18 @@ export function NewItemDialog({
   const [env, setEnv] = useState('dev');
   const [envText, setEnvText] = useState('');
   const [wallet, setWallet] = useState(emptyWallet);
+  const [custom, setCustom] = useState(emptyCustom);
+  const [tags, setTags] = useState<string[]>([]);
   const [gen, setGen] = useState(false);
 
   const create = async () => {
     try {
       const it = await mutate((v: Vault) =>
         v.addItem({
-          title: title || (kind === 'env' ? `${project || 'project'} ${env}` : 'Untitled'),
+          // An @word typed into the name becomes a tag.
+          title:
+            bareTitle(title) || (kind === 'env' ? `${project || 'project'} ${env}` : 'Untitled'),
+          tags: itemTags({ title, tags }),
           folderId,
           data:
             kind === 'credential'
@@ -1305,17 +1489,20 @@ export function NewItemDialog({
                 ? { kind, markdown: md }
                 : kind === 'wallet'
                   ? tidyWallet(wallet)
-                  : {
-                      kind,
-                      project: project || 'project',
-                      environment: env,
-                      vars: parseEnv(envText),
-                    },
+                  : kind === 'custom'
+                    ? tidyCustom(custom)
+                    : {
+                        kind,
+                        project: project || 'project',
+                        environment: env,
+                        vars: parseEnv(envText),
+                      },
         }),
       );
       setPassword('');
       setEnvText('');
       setWallet(emptyWallet());
+      setCustom(emptyCustom());
       onCreated(it.id);
       onClose();
     } catch (e) {
@@ -1332,7 +1519,9 @@ export function NewItemDialog({
             ? t('newNote')
             : kind === 'wallet'
               ? t('newWallet')
-              : t('newEnv')
+              : kind === 'custom'
+                ? t('newCustom')
+                : t('newEnv')
       }
       onClose={onClose}
     >
@@ -1345,8 +1534,18 @@ export function NewItemDialog({
       >
         {kind !== 'env' && (
           <Field label={kind === 'wallet' ? t('walletLabel') : t('title')}>
-            {(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} />}
+            {(id) => (
+              <Input
+                id={id}
+                placeholder={kind === 'custom' ? 'Hostinger VPS' : undefined}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            )}
           </Field>
+        )}
+        {kind === 'custom' && (
+          <CustomFields d={custom} onChange={(p) => setCustom((c) => ({ ...c, ...p }))} />
         )}
         {kind === 'wallet' && (
           <WalletFields d={wallet} onChange={(p) => setWallet((w) => ({ ...w, ...p }))} />
@@ -1431,6 +1630,9 @@ export function NewItemDialog({
             </Button>
           </>
         )}
+        <Field label={t('tags')}>
+          {(id) => <TagInput id={id} value={tags} onChange={setTags} />}
+        </Field>
         <Button type="submit" variant="primary">
           {t('save')}
         </Button>

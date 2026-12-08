@@ -72,7 +72,15 @@ export interface WalletData {
   notes: string;
 }
 
-export type ItemData = FileData | CredentialData | NoteData | EnvData | WalletData;
+/** Anything else (VPS, database, bank account...): the user names the type and its fields. */
+export interface CustomData {
+  kind: 'custom';
+  type: string; // user's own type name, e.g. "VPS"
+  fields: CustomField[];
+  notes: string;
+}
+
+export type ItemData = FileData | CredentialData | NoteData | EnvData | WalletData | CustomData;
 export type ItemKind = ItemData['kind'];
 
 export interface Version {

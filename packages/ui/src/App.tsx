@@ -3,6 +3,7 @@ import { branding } from '../../../branding.config.ts';
 import type { Platform } from './platform.ts';
 import { AppProvider, useApp } from './state.tsx';
 import { Main } from './screens/Main.tsx';
+import { Ocean } from './screens/Ocean.tsx';
 import { Screen, StartScreen, Unlock } from './screens/Start.tsx';
 import { installRipple } from './ui.tsx';
 
@@ -37,6 +38,7 @@ export function App({ platform }: { platform: Platform }) {
   }, []);
   return (
     <AppProvider platform={platform}>
+      <Ocean />
       <Router />
     </AppProvider>
   );

@@ -33,6 +33,9 @@ export interface VaultLocation {
   staging(): Promise<Staging>;
   /** Writes a verified copy next to the vault (NAME + suffix). Absent where siblings are impossible. */
   writeBeside?(suffix: string, vault: Vault): Promise<string>;
+  /** Hand the vault file to the OS to carry it to another device: Android share sheet,
+   *  desktop file manager with the file selected. Absent on the web. */
+  share?(): Promise<void>;
 }
 
 export interface PickedFile {

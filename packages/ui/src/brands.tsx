@@ -272,7 +272,9 @@ export function brandOf(title: string, d: ItemData): Brand | null {
         byHost(/@([\w.-]+)$/.exec(d.username.trim())?.[1]?.toLowerCase() ?? ''))
       : d.kind === 'wallet'
         ? (byWords(title) ?? byWords(d.network))
-        : undefined;
+        : d.kind === 'custom'
+          ? byWords(title)
+          : undefined;
   return hit?.[0] ?? null;
 }
 
@@ -285,7 +287,9 @@ function luminance(hex: string) {
   return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
 }
 
-/** App-icon style tile: brand colour background, white or black mark for contrast. */
+/** Same tinted tile as the type icons, so a list of mixed brands reads calm: a faint wash
+ *  of the brand colour behind the mark in that colour, pulled toward the text colour so it
+ *  stays readable in both themes. Near-black brands (X, GitHub) use the text colour. */
 export function BrandTile({
   brand,
   className,
@@ -295,12 +299,16 @@ export function BrandTile({
   className?: string;
   iconClass?: string;
 }) {
-  const fg = luminance(brand.hex) > 0.45 ? '#000' : '#fff';
+  const c = `#${brand.hex}`;
   return (
     <span
       aria-hidden
-      className={cx('grid shrink-0 place-items-center ring-1 ring-line', className)}
-      style={{ backgroundColor: `#${brand.hex}`, color: fg }}
+      className={cx('grid shrink-0 place-items-center', className)}
+      style={{
+        backgroundColor: `color-mix(in oklab, ${c} 14%, var(--raised))`,
+        color:
+          luminance(brand.hex) < 0.03 ? 'var(--fg)' : `color-mix(in oklab, ${c} 75%, var(--fg))`,
+      }}
     >
       {brand.path ? (
         <svg viewBox="0 0 24 24" className={cx('size-5', iconClass)} fill="currentColor">

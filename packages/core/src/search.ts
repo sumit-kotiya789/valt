@@ -42,9 +42,31 @@ function words(d: ItemData, values: boolean): string[] {
       ];
     case 'wallet':
       return [d.network, d.address, d.notes, ...(values ? [d.seed, d.privateKey] : [])];
+    case 'custom':
+      return [
+        d.type,
+        d.notes,
+        ...d.fields.flatMap((f) => (f.hidden && !values ? [f.name] : [f.name, f.value])),
+      ];
     default:
       return []; // a kind from a newer app version: still listed, matched by title and tags
   }
+}
+
+/** `@Name` words in a title ("Hostinger @work"). Not emails: needs a space or start before. */
+const MENTION = /(^|\s)@([\p{L}\p{N}_-]+)/gu;
+
+/** An item's tags plus the `@mentions` in its title, without case duplicates. */
+export function itemTags(it: Pick<Item, 'title' | 'tags'>): string[] {
+  const seen = new Map<string, string>();
+  for (const t of [...it.tags, ...[...it.title.matchAll(MENTION)].map((m) => m[2]!)])
+    if (!seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t);
+  return [...seen.values()];
+}
+
+/** The title without its `@mentions`, for display ("Hostinger @work" -> "Hostinger"). */
+export function bareTitle(title: string): string {
+  return title.replace(MENTION, '$1').replace(/\s+/g, ' ').trim() || title;
 }
 
 const cache = new WeakMap<Item, { at: number; values: boolean; text: string }>();
@@ -65,7 +87,7 @@ export function searchItems(idx: VaultIndex, o: SearchOptions = {}): Item[] {
   const out = Object.values(idx.items).filter((it) => {
     if (!!o.trash !== (it.deletedAt !== undefined)) return false;
     if (o.kinds?.length && !o.kinds.includes(it.data.kind)) return false;
-    if (o.tag && !it.tags.includes(o.tag)) return false;
+    if (o.tag && !itemTags(it).some((t) => t.toLowerCase() === o.tag!.toLowerCase())) return false;
     if (o.favorites && !it.favorite) return false;
     if (o.folderIds && !(it.folderId && o.folderIds.has(it.folderId))) return false;
     if (o.expiringDays !== undefined && !(it.expiresAt && it.expiresAt <= soon)) return false;
@@ -91,8 +113,9 @@ export function searchItems(idx: VaultIndex, o: SearchOptions = {}): Item[] {
 }
 
 export function allTags(idx: VaultIndex): string[] {
-  const s = new Set<string>();
+  const s = new Map<string, string>();
   for (const it of Object.values(idx.items))
-    if (it.deletedAt === undefined) it.tags.forEach((t) => s.add(t));
-  return [...s].sort();
+    if (it.deletedAt === undefined)
+      for (const t of itemTags(it)) if (!s.has(t.toLowerCase())) s.set(t.toLowerCase(), t);
+  return [...s.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 }

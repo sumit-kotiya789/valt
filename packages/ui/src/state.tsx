@@ -15,6 +15,7 @@ import {
   type ReactNode,
 } from 'react';
 import { isVaultError, type Vault } from '@vault/core';
+import { heera } from './heera.ts';
 import { t, type Key } from './i18n.ts';
 import type { Platform, VaultLocation } from './platform.ts';
 import { Button, Icon, Input, Modal, cx, haptic, motionMs } from './ui.tsx';
@@ -51,7 +52,20 @@ interface ConfirmOpts {
 export interface Prefs {
   theme: 'system' | 'light' | 'dark';
   autoSave: boolean;
+  /** Ocean background and Heera swimming (off = still picture). */
+  motion: boolean;
+  /** Heera's speech bubbles (roasts, greetings). */
+  talk: boolean;
+  /** Heera may swim over panels (faded), not only open water. */
+  roam: boolean;
 }
+const DEFAULT_PREFS: Prefs = {
+  theme: 'dark',
+  autoSave: true,
+  motion: true,
+  talk: true,
+  roam: true,
+};
 
 interface Ctx {
   platform: Platform;
@@ -96,9 +110,9 @@ function loadPrefs(): Prefs {
   try {
     // eslint-disable-next-line no-restricted-globals -- theme/autosave only, never secrets
     const raw = localStorage.getItem(PREFS_KEY);
-    return { theme: 'dark', autoSave: true, ...JSON.parse(raw ?? '{}') };
+    return { ...DEFAULT_PREFS, ...JSON.parse(raw ?? '{}') };
   } catch {
-    return { theme: 'dark', autoSave: true };
+    return DEFAULT_PREFS;
   }
 }
 
@@ -241,6 +255,8 @@ export function AppProvider({ platform, children }: { platform: Platform; childr
       if (platform.clipboard) await platform.clipboard.copy(value, secs * 1000);
       else await navigator.clipboard.writeText(value);
       haptic('light');
+      heera.flash('happy', 700);
+      heera.say('✓', 900);
       clip.current = { value, timer: setTimeout(() => void clearClipboard(), secs * 1000) };
       toast(t('copied', { s: secs }), 'success');
     },

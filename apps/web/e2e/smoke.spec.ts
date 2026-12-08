@@ -18,6 +18,13 @@ function guardNetwork(page: Page) {
   return off;
 }
 
+/** Export, import, sync and verify live in the sidebar's folded Tools section. */
+async function openTools(page: Page) {
+  const tools = page.locator('details', { has: page.locator('summary', { hasText: 'Tools' }) });
+  if (!(await tools.first().evaluate((d) => (d as HTMLDetailsElement).open)))
+    await tools.first().locator('summary').click();
+}
+
 async function createVault(page: Page) {
   await page.goto('/?nofsa');
   await page.getByRole('button', { name: 'Create new vault' }).click();
@@ -86,6 +93,7 @@ test('create, add file, env reveal/mask, lock/unlock, export/import, auto-lock',
   await expect(page.getByRole('option', { name: /hello\.txt/ })).toBeVisible();
 
   // export whole vault with its own password
+  await openTools(page);
   await page.getByRole('button', { name: 'Export', exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Export' });
   await dialog.getByLabel('Master password', { exact: true }).fill(EXPORT_PW);
@@ -97,6 +105,7 @@ test('create, add file, env reveal/mask, lock/unlock, export/import, auto-lock',
   const exportPath = await exp.path();
 
   // import it back (merge): identical items are recognised, nothing duplicated
+  await openTools(page);
   await page.getByRole('button', { name: 'Import export file' }).first().click();
   const imp = page.getByRole('dialog', { name: 'Import export file' });
   const chooser = page.waitForEvent('filechooser');
@@ -192,6 +201,7 @@ test('sync: copies edited apart; one-sided changes apply, the two-sided one asks
   const fromPhone = await download(phone);
 
   // the phone's file comes back to the PC: no password (same vault), one question
+  await openTools(page);
   await page.getByRole('button', { name: 'Sync with another copy' }).click();
   const dlg = page.getByRole('dialog', { name: 'Sync with another copy' });
   const pick = page.waitForEvent('filechooser');
