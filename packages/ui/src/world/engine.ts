@@ -83,6 +83,7 @@ export function startEngine(
   resize();
 
   function go(name: Place) {
+    const wasAway = away;
     away = name === 'away';
     if (name === 'away') {
       hooks.bubble(null);
@@ -93,10 +94,14 @@ export function startEngine(
       p = makers[name](ctx);
       places[name] = p;
     }
-    if (p === current) return;
-    current?.exit?.();
-    current = p;
-    fit(p);
+    // back from a list to the same place still re-enters it: the hall's camera has flown into a door
+    // and must come back out
+    if (p === current && !wasAway) return;
+    if (p !== current) {
+      current?.exit?.();
+      current = p;
+      fit(p);
+    }
     p.enter?.();
   }
 
