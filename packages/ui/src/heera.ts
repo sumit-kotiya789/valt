@@ -98,7 +98,6 @@ export interface HeeraState {
   text: string; // speech bubble, '' = none
   anchor: HTMLElement | null; // swim here and stay
   shatter: { x: number; y: number; id: number } | null;
-  typed: number; // how many characters of the password are typed (Jalraj's chains tighten with each)
 }
 
 type Kick = { vx: number; vy: number; spin: number };
@@ -108,7 +107,6 @@ let state: HeeraState = {
   text: '',
   anchor: null,
   shatter: null,
-  typed: 0,
 };
 const subs = new Set<() => void>();
 let kicks: Kick[] = [];
@@ -168,10 +166,6 @@ export const heera = {
   },
   anchor(el: HTMLElement | null) {
     if (state.anchor !== el) set({ anchor: el });
-  },
-  /** The password field's length (never its text): the 3D guard's chains tighten as it grows. */
-  typing(n: number) {
-    if (state.typed !== n) set({ typed: n });
   },
   kick(vx: number, vy: number, spin = 0) {
     kicks.push({ vx, vy, spin });

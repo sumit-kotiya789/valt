@@ -35,7 +35,6 @@ import { heera } from '../heera.ts';
 import { t } from '../i18n.ts';
 import { streamChunks } from '../platform.ts';
 import { useApp } from '../state.tsx';
-import { has3DRoom, hasWebGL, worldBus, type HallPick, type RoomItem } from '../world/bus.ts';
 import { Button, Icon, Input, Modal, cx, fmtDate, fmtSize, haptic, useBackLayer } from '../ui.tsx';
 import {
   ExportDialog,
@@ -134,8 +133,7 @@ async function entryFiles(
 }
 
 export function Main() {
-  const { session, rev, saving, mutate, save, lock, toast, fail, confirm, platform, prefs } =
-    useApp();
+  const { session, rev, saving, mutate, save, lock, toast, fail, confirm, platform } = useApp();
   const vault = session!.vault;
   const [view, setViewState] = useState<View>({ type: 'all' });
   const [query, setQuery] = useState('');
@@ -191,45 +189,6 @@ export function Main() {
     setDrawer(false);
     scroller.current?.scrollTo({ top: 0 });
   };
-
-  // 3D: Jalraj's hall is home. A door opens its 3D room (or the list, for views without one yet); a creature
-  // opens its tag's list; "Ghar" goes back. In a room, clicking an item opens its detail beside it.
-  const world3d = prefs.view === '3d' && hasWebGL();
-  const [mode, setMode] = useState<'hall' | 'room' | 'list'>('hall');
-  const inWorld = world3d && mode !== 'list';
-  const roomItems = useMemo<RoomItem[]>(
-    () =>
-      items.map((it) => ({
-        id: it.id,
-        title: it.title,
-        sub: subtitle(it),
-        tags: it.tags,
-        created: it.createdAt,
-      })),
-    [items],
-  );
-  useEffect(() => {
-    if (!world3d) return;
-    worldBus.set({
-      place: mode === 'list' ? 'away' : mode,
-      room: mode === 'room' ? (view as HallPick) : null,
-      items: mode === 'room' ? roomItems : [],
-    });
-    // the page lets clicks through to the 3D world; only its own bars, panels and dialogs catch them
-    document.documentElement.classList.toggle('in-hall', mode !== 'list');
-    return () => document.documentElement.classList.remove('in-hall');
-  }, [world3d, mode, view, roomItems]);
-  useEffect(
-    () =>
-      worldBus.onPick((p) => {
-        setView(p);
-        setMode(has3DRoom(p) ? 'room' : 'list');
-      }),
-    // setView only touches state setters and a ref
-    [],
-  );
-  useEffect(() => worldBus.onOpen((id) => select(id)), [select]);
-  useBackLayer(world3d && mode !== 'hall' && selected === null, () => setMode('hall'));
 
   const addFiles = useCallback(
     async (files: { file: File; path: string[] }[]) => {
@@ -499,331 +458,297 @@ export function Main() {
 
   return (
     <div className="with-list-timeline flex h-full flex-col">
-      {inWorld && mode === 'hall' ? (
-        <HallBar
-          onAll={() => {
-            setView({ type: 'all' });
-            setMode('list');
+      {/* top bar (phones: menu, a title that appears once the large one scrolls away, lock) */}
+      <header
+        className={cx(
+          'flex items-center gap-1 bg-canvas/85 px-1.5 py-1 md:gap-2 md:border-b md:border-line md:px-3 md:py-2',
+          selected && 'max-md:hidden',
+        )}
+      >
+        <Button
+          variant="ghost"
+          className="min-w-12 md:hidden"
+          aria-label={t('mobileMenu')}
+          onClick={() => setDrawer(true)}
+        >
+          <Icon name="menu" className="size-5" />
+        </Button>
+        <span className="hidden md:inline-flex">
+          <Logo size={24} />
+        </span>
+        <span className="hidden font-display text-lg font-semibold md:inline">{idx.name}</span>
+        <span
+          aria-hidden
+          className="collapse-title min-w-0 flex-1 truncate font-semibold md:hidden"
+        >
+          {title}
+        </span>
+        <div className="relative mx-2 hidden max-w-md flex-1 md:block">
+          <Icon name="search" className="absolute top-2.5 left-2.5 text-muted" />
+          <Input
+            ref={searchRef}
+            aria-label={t('search')}
+            placeholder={t('searchHint')}
+            className="pl-8"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={doBackup}
+          data-testid="backup-status"
+          className={cx(
+            'pressable hidden rounded-full px-2.5 py-1 text-xs font-medium md:block',
+            backupStale ? 'bg-warn/15 text-warn' : 'bg-ok/15 text-ok',
+          )}
+        >
+          {backupText}
+        </button>
+        {(vault.dirty > 0 || saving) && (
+          <Button
+            variant={session!.loc.inPlace ? 'ghost' : 'primary'}
+            onClick={() => save()}
+            data-testid="save"
+          >
+            {saving
+              ? t('saving')
+              : session!.loc.inPlace
+                ? t('unsaved', { n: vault.dirty })
+                : t('downloadVault')}
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          className="group/gear max-md:hidden"
+          aria-label={t('settings')}
+          onClick={() => setDialog('settings')}
+        >
+          <Icon
+            name="gear"
+            className="transition-[rotate] duration-(--dur-slow) group-hover/gear:rotate-90"
+          />
+        </Button>
+        <Button
+          variant="ghost"
+          className="min-w-12"
+          aria-label={t('lock')}
+          data-testid="lock"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            lockFx(r.left + r.width / 2, r.top + r.height / 2);
           }}
-          onSettings={() => setDialog('settings')}
-          onLock={() => void lock()}
-        />
-      ) : inWorld ? (
-        <RoomView
-          title={`${title} · ${items.length}`}
-          selected={selected && idx.items[selected] ? selected : null}
-          onHome={() => setMode('hall')}
-          onList={() => setMode('list')}
-          onNew={() =>
-            setDialog(view.type === 'kind' && view.id !== 'file' ? view.id : 'credential')
-          }
-          onClose={() => select(null)}
-          onExport={() => setDialog('export')}
-          onLock={() => void lock()}
-        />
-      ) : (
-        <>
-          {/* top bar (phones: menu, a title that appears once the large one scrolls away, lock) */}
-          <header
-            className={cx(
-              'flex items-center gap-1 bg-canvas/85 px-1.5 py-1 md:gap-2 md:border-b md:border-line md:px-3 md:py-2',
-              selected && 'max-md:hidden',
-            )}
-          >
-            <Button
-              variant="ghost"
-              className="min-w-12 md:hidden"
-              aria-label={t('mobileMenu')}
-              onClick={() => setDrawer(true)}
-            >
-              <Icon name="menu" className="size-5" />
-            </Button>
-            <span className="hidden md:inline-flex">
-              <Logo size={24} />
-            </span>
-            <span className="hidden font-display text-lg font-semibold md:inline">{idx.name}</span>
-            <span
-              aria-hidden
-              className="collapse-title min-w-0 flex-1 truncate font-semibold md:hidden"
-            >
-              {title}
-            </span>
-            <div className="relative mx-2 hidden max-w-md flex-1 md:block">
-              <Icon name="search" className="absolute top-2.5 left-2.5 text-muted" />
-              <Input
-                ref={searchRef}
-                aria-label={t('search')}
-                placeholder={t('searchHint')}
-                className="pl-8"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={doBackup}
-              data-testid="backup-status"
-              className={cx(
-                'pressable hidden rounded-full px-2.5 py-1 text-xs font-medium md:block',
-                backupStale ? 'bg-warn/15 text-warn' : 'bg-ok/15 text-ok',
-              )}
-            >
-              {backupText}
-            </button>
-            {(vault.dirty > 0 || saving) && (
-              <Button
-                variant={session!.loc.inPlace ? 'ghost' : 'primary'}
-                onClick={() => save()}
-                data-testid="save"
-              >
-                {saving
-                  ? t('saving')
-                  : session!.loc.inPlace
-                    ? t('unsaved', { n: vault.dirty })
-                    : t('downloadVault')}
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              className="group/gear max-md:hidden"
-              aria-label={t('settings')}
-              onClick={() => setDialog('settings')}
-            >
-              <Icon
-                name="gear"
-                className="transition-[rotate] duration-(--dur-slow) group-hover/gear:rotate-90"
-              />
-            </Button>
-            <Button
-              variant="ghost"
-              className="min-w-12"
-              aria-label={t('lock')}
-              data-testid="lock"
-              onClick={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                lockFx(r.left + r.width / 2, r.top + r.height / 2);
-              }}
-            >
-              <Icon name="lock" className="size-5 md:size-4" />
-            </Button>
-          </header>
-          {backupStale && (
-            <div
-              role="alert"
-              className="hidden items-center gap-2 bg-warn/15 px-3 py-1.5 text-sm text-warn md:flex"
-            >
-              <Icon name="alert" /> {days === null ? t('backupNever') : t('backupWarning')}
-              <Button variant="ghost" className="ml-auto text-warn underline" onClick={doBackup}>
-                {t('backupNow')}
-              </Button>
-            </div>
-          )}
-          <div className="flex min-h-0 flex-1">
-            <aside className="hidden w-60 shrink-0 overflow-auto border-r border-line bg-canvas/85 md:block">
-              {sidebar}
-            </aside>
-            <Drawer open={drawer} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)}>
-              {sidebar}
-            </Drawer>
-            {/* list */}
-            <section
-              aria-label={t('items', { n: items.length })}
-              className={cx(
-                'relative flex min-w-0 flex-1 flex-col bg-canvas/85 md:border-r md:border-line lg:max-w-md',
-                selected && 'hidden lg:flex',
-              )}
-              onDragOver={(e) => {
-                if (e.dataTransfer.types.includes('Files')) {
-                  e.preventDefault();
-                  setDragOver(true);
-                }
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={onDrop}
-            >
-              <div className="flex items-center gap-1 md:border-b md:border-line md:px-2 md:py-1.5">
-                {view.type !== 'trash' ? (
-                  <>
-                    <NewMenu
-                      onPick={(k) => (k === 'file' ? fileInput.current?.click() : setDialog(k))}
-                      onFolder={() => dirInput.current?.click()}
-                    />
-                    <input
-                      ref={fileInput}
-                      type="file"
-                      multiple
-                      hidden
-                      data-testid="file-input"
-                      onChange={(e) => (
-                        void addFiles(
-                          [...(e.target.files ?? [])].map((file) => ({ file, path: [] })),
-                        ),
-                        (e.target.value = '')
-                      )}
-                    />
-                    <input
-                      ref={dirInput}
-                      type="file"
-                      hidden
-                      {...({ webkitdirectory: '' } as object)}
-                      onChange={(e) => {
-                        const fs = [...(e.target.files ?? [])].map((file) => ({
-                          file,
-                          path: file.webkitRelativePath.split('/').slice(0, -1),
-                        }));
-                        e.target.value = '';
-                        void addFiles(fs);
-                      }}
-                    />
-                  </>
-                ) : (
-                  <Button
-                    variant="danger"
-                    className="max-md:hidden"
-                    disabled={!items.length}
-                    onClick={emptyTrash}
-                  >
-                    {t('emptyTrashAll')}
-                  </Button>
-                )}
-                <span className="ml-auto hidden text-xs text-muted md:inline">
-                  {t('items', { n: items.length })}
-                </span>
-                <select
-                  aria-label={t('sortBy')}
-                  className="hidden rounded-lg border border-line bg-surface px-1 py-1 text-xs md:block"
-                  value={sort}
-                  onChange={(e) => setSort(e.target.value as SortKey)}
-                >
-                  {SORTS.map((k) => (
-                    <option key={k} value={k}>
-                      {t(`sort_${k}`)}
-                    </option>
-                  ))}
-                </select>
-                <Button
-                  variant="ghost"
-                  className="max-md:hidden"
-                  aria-label="direction"
-                  onClick={() => setDesc(!desc)}
-                >
-                  {desc ? '↓' : '↑'}
-                </Button>
-              </div>
-              {currentFolder && (
-                <div className="hidden md:block">
-                  <Breadcrumbs
-                    id={currentFolder}
-                    onPick={(id) => setView(id ? { type: 'folder', id } : { type: 'all' })}
-                  />
-                </div>
-              )}
-              {busy && (
-                <div className="px-3 py-1 text-xs text-muted">
-                  {t('saving')} {busy}
-                </div>
-              )}
-              <ItemList
-                key={viewKey(view)}
-                scroller={scroller}
-                items={items}
-                selected={selected}
-                onSelect={select}
-                header={phoneHeader}
-                empty={empty}
-                swipe={swipe}
-                onTrash={trashWithUndo}
-                onFavorite={toggleFavorite}
-              />
-              {dragOver && (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center border-2 border-dashed border-brand bg-brand/10 text-sm font-medium">
-                  {t('dropHere')}
-                </div>
-              )}
-            </section>
-            {/* detail */}
-            <section className={cx('min-w-0 flex-1 overflow-auto', !selected && 'hidden lg:block')}>
-              {selected && idx.items[selected] ? (
-                <ViewTransition key={selected} enter="detail-in" exit="detail-out" default="none">
-                  <div className="min-h-full bg-canvas">
-                    <ItemDetail
-                      id={selected}
-                      onBack={() => select(null)}
-                      onExport={() => setDialog('export')}
-                    />
-                  </div>
-                </ViewTransition>
-              ) : (
-                <Dashboard
-                  onView={setView}
-                  onSelect={select}
-                  onNew={() => setDialog('credential')}
-                  onBackup={doBackup}
-                  onSync={() => setDialog('sync')}
-                />
-              )}
-            </section>
-          </div>
-          {/* phone tab bar with a sliding pill */}
-          <nav
-            aria-label="bottom"
-            className={cx(
-              'relative grid grid-cols-4 border-t border-line bg-surface md:hidden',
-              selected && 'hidden',
-            )}
-          >
-            <span
-              aria-hidden
-              className="pointer-events-none absolute inset-y-0 left-0 w-1/4 transition-transform duration-(--dur-slow) ease-(--ease-spring)"
-              style={{ transform: `translateX(${tab * 100}%)` }}
-            >
-              <span className="absolute inset-x-4 inset-y-2 rounded-2xl bg-brand/15" />
-            </span>
-            {(
-              [
-                ['items', 'grid', t('mobileItems')],
-                ['favorites', 'star', t('favorites')],
-                ['search', 'search', t('search')],
-                ['settings', 'gear', t('settings')],
-              ] as const
-            ).map(([k, icon, label], i) => (
-              <button
-                key={k}
-                type="button"
-                aria-current={tab === i ? 'page' : undefined}
-                className={cx(
-                  'relative flex min-h-16 flex-col items-center justify-center gap-0.5 text-xs font-medium',
-                  tab === i ? 'text-brand-fg' : 'text-muted',
-                )}
-                onClick={() => {
-                  if (k === 'items') {
-                    setQuery('');
-                    setView({ type: 'all' });
-                  }
-                  if (k === 'favorites') setView({ type: 'favorites' });
-                  if (k === 'search') {
-                    scroller.current?.scrollTo({ top: 0 });
-                    phoneSearch.current?.focus();
-                  }
-                  if (k === 'settings') setDialog('settings');
-                }}
-              >
-                <Icon
-                  name={icon}
-                  className={cx('size-6', tab === i && icon === 'star' && 'fill-current')}
-                />
-                {label}
-              </button>
-            ))}
-          </nav>
-          {world3d && (
-            <button type="button" className="hall-home pressable" onClick={() => setMode('hall')}>
-              <Icon name="chevron" className="size-5 rotate-180" />
-              {t('hallHome')}
-            </button>
-          )}
-        </>
+        >
+          <Icon name="lock" className="size-5 md:size-4" />
+        </Button>
+      </header>
+      {backupStale && (
+        <div
+          role="alert"
+          className="hidden items-center gap-2 bg-warn/15 px-3 py-1.5 text-sm text-warn md:flex"
+        >
+          <Icon name="alert" /> {days === null ? t('backupNever') : t('backupWarning')}
+          <Button variant="ghost" className="ml-auto text-warn underline" onClick={doBackup}>
+            {t('backupNow')}
+          </Button>
+        </div>
       )}
+      <div className="flex min-h-0 flex-1">
+        <aside className="hidden w-60 shrink-0 overflow-auto border-r border-line bg-canvas/85 md:block">
+          {sidebar}
+        </aside>
+        <Drawer open={drawer} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)}>
+          {sidebar}
+        </Drawer>
+        {/* list */}
+        <section
+          aria-label={t('items', { n: items.length })}
+          className={cx(
+            'relative flex min-w-0 flex-1 flex-col bg-canvas/85 md:border-r md:border-line lg:max-w-md',
+            selected && 'hidden lg:flex',
+          )}
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes('Files')) {
+              e.preventDefault();
+              setDragOver(true);
+            }
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={onDrop}
+        >
+          <div className="flex items-center gap-1 md:border-b md:border-line md:px-2 md:py-1.5">
+            {view.type !== 'trash' ? (
+              <>
+                <NewMenu
+                  onPick={(k) => (k === 'file' ? fileInput.current?.click() : setDialog(k))}
+                  onFolder={() => dirInput.current?.click()}
+                />
+                <input
+                  ref={fileInput}
+                  type="file"
+                  multiple
+                  hidden
+                  data-testid="file-input"
+                  onChange={(e) => (
+                    void addFiles([...(e.target.files ?? [])].map((file) => ({ file, path: [] }))),
+                    (e.target.value = '')
+                  )}
+                />
+                <input
+                  ref={dirInput}
+                  type="file"
+                  hidden
+                  {...({ webkitdirectory: '' } as object)}
+                  onChange={(e) => {
+                    const fs = [...(e.target.files ?? [])].map((file) => ({
+                      file,
+                      path: file.webkitRelativePath.split('/').slice(0, -1),
+                    }));
+                    e.target.value = '';
+                    void addFiles(fs);
+                  }}
+                />
+              </>
+            ) : (
+              <Button
+                variant="danger"
+                className="max-md:hidden"
+                disabled={!items.length}
+                onClick={emptyTrash}
+              >
+                {t('emptyTrashAll')}
+              </Button>
+            )}
+            <span className="ml-auto hidden text-xs text-muted md:inline">
+              {t('items', { n: items.length })}
+            </span>
+            <select
+              aria-label={t('sortBy')}
+              className="hidden rounded-lg border border-line bg-surface px-1 py-1 text-xs md:block"
+              value={sort}
+              onChange={(e) => setSort(e.target.value as SortKey)}
+            >
+              {SORTS.map((k) => (
+                <option key={k} value={k}>
+                  {t(`sort_${k}`)}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="ghost"
+              className="max-md:hidden"
+              aria-label="direction"
+              onClick={() => setDesc(!desc)}
+            >
+              {desc ? '↓' : '↑'}
+            </Button>
+          </div>
+          {currentFolder && (
+            <div className="hidden md:block">
+              <Breadcrumbs
+                id={currentFolder}
+                onPick={(id) => setView(id ? { type: 'folder', id } : { type: 'all' })}
+              />
+            </div>
+          )}
+          {busy && (
+            <div className="px-3 py-1 text-xs text-muted">
+              {t('saving')} {busy}
+            </div>
+          )}
+          <ItemList
+            key={viewKey(view)}
+            scroller={scroller}
+            items={items}
+            selected={selected}
+            onSelect={select}
+            header={phoneHeader}
+            empty={empty}
+            swipe={swipe}
+            onTrash={trashWithUndo}
+            onFavorite={toggleFavorite}
+          />
+          {dragOver && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center border-2 border-dashed border-brand bg-brand/10 text-sm font-medium">
+              {t('dropHere')}
+            </div>
+          )}
+        </section>
+        {/* detail */}
+        <section className={cx('min-w-0 flex-1 overflow-auto', !selected && 'hidden lg:block')}>
+          {selected && idx.items[selected] ? (
+            <ViewTransition key={selected} enter="detail-in" exit="detail-out" default="none">
+              <div className="min-h-full bg-canvas">
+                <ItemDetail
+                  id={selected}
+                  onBack={() => select(null)}
+                  onExport={() => setDialog('export')}
+                />
+              </div>
+            </ViewTransition>
+          ) : (
+            <Dashboard
+              onView={setView}
+              onSelect={select}
+              onNew={() => setDialog('credential')}
+              onBackup={doBackup}
+              onSync={() => setDialog('sync')}
+            />
+          )}
+        </section>
+      </div>
+      {/* phone tab bar with a sliding pill */}
+      <nav
+        aria-label="bottom"
+        className={cx(
+          'relative grid grid-cols-4 border-t border-line bg-surface md:hidden',
+          selected && 'hidden',
+        )}
+      >
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 left-0 w-1/4 transition-transform duration-(--dur-slow) ease-(--ease-spring)"
+          style={{ transform: `translateX(${tab * 100}%)` }}
+        >
+          <span className="absolute inset-x-4 inset-y-2 rounded-2xl bg-brand/15" />
+        </span>
+        {(
+          [
+            ['items', 'grid', t('mobileItems')],
+            ['favorites', 'star', t('favorites')],
+            ['search', 'search', t('search')],
+            ['settings', 'gear', t('settings')],
+          ] as const
+        ).map(([k, icon, label], i) => (
+          <button
+            key={k}
+            type="button"
+            aria-current={tab === i ? 'page' : undefined}
+            className={cx(
+              'relative flex min-h-16 flex-col items-center justify-center gap-0.5 text-xs font-medium',
+              tab === i ? 'text-brand-fg' : 'text-muted',
+            )}
+            onClick={() => {
+              if (k === 'items') {
+                setQuery('');
+                setView({ type: 'all' });
+              }
+              if (k === 'favorites') setView({ type: 'favorites' });
+              if (k === 'search') {
+                scroller.current?.scrollTo({ top: 0 });
+                phoneSearch.current?.focus();
+              }
+              if (k === 'settings') setDialog('settings');
+            }}
+          >
+            <Icon
+              name={icon}
+              className={cx('size-6', tab === i && icon === 'star' && 'fill-current')}
+            />
+            {label}
+          </button>
+        ))}
+      </nav>
       {sortSheet && (
         <Modal title={t('sortBy')} onClose={() => setSortSheet(false)}>
           <div role="radiogroup" aria-label={t('sortBy')} className="-mx-2 flex flex-col">
@@ -1830,89 +1755,5 @@ function FolderNameDialog({ parentId, onClose }: { parentId: Id | null; onClose:
         </Button>
       </form>
     </Modal>
-  );
-}
-
-/** The only 2D chrome in Jalraj's hall: a title and the three things a door can't do. */
-function HallBar({
-  onAll,
-  onSettings,
-  onLock,
-}: {
-  onAll: () => void;
-  onSettings: () => void;
-  onLock: () => void;
-}) {
-  return (
-    <div className="hall-ui">
-      <h1 className="hall-title">{t('hallTitle')}</h1>
-      {/* wide screens: top right; phones: a bar along the bottom, in thumb reach */}
-      <nav className="hall-actions">
-        <Button variant="ghost" onClick={onAll}>
-          <Icon name="search" className="size-5" />
-          {t('hallAll')}
-        </Button>
-        <Button variant="ghost" onClick={onSettings}>
-          <Icon name="gear" className="size-5" />
-          <span className="hall-label">{t('settings')}</span>
-        </Button>
-        <Button variant="ghost" onClick={onLock}>
-          <Icon name="lock" className="size-5" />
-          <span className="hall-label">{t('lock')}</span>
-        </Button>
-      </nav>
-    </div>
-  );
-}
-
-/** A 3D room's 2D chrome: back to the hall, the room's name, new item, the list; an opened item beside it. */
-function RoomView({
-  title,
-  selected,
-  onHome,
-  onList,
-  onNew,
-  onClose,
-  onExport,
-  onLock,
-}: {
-  title: string;
-  selected: Id | null;
-  onHome: () => void;
-  onList: () => void;
-  onNew: () => void;
-  onClose: () => void;
-  onExport: () => void;
-  onLock: () => void;
-}) {
-  return (
-    <>
-      <div className="hall-ui">
-        <h1 className="hall-title">{title}</h1>
-        <nav className="hall-actions">
-          <Button variant="ghost" onClick={onHome}>
-            <Icon name="chevron" className="size-5 rotate-180" />
-            {t('hallHome')}
-          </Button>
-          <Button variant="ghost" onClick={onList}>
-            <Icon name="menu" className="size-5" />
-            {t('roomList')}
-          </Button>
-          <Button variant="ghost" onClick={onNew}>
-            <Icon name="plus" className="size-5" />
-            {t('newItem')}
-          </Button>
-          <Button variant="ghost" onClick={onLock}>
-            <Icon name="lock" className="size-5" />
-            <span className="hall-label">{t('lock')}</span>
-          </Button>
-        </nav>
-      </div>
-      {selected && (
-        <aside className="room-detail hall-ui">
-          <ItemDetail id={selected} onBack={onClose} onExport={onExport} />
-        </aside>
-      )}
-    </>
   );
 }

@@ -653,12 +653,6 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         <Group title={t('groupGeneral')}>
           <ThemePicker />
           <Switch
-            checked={prefs.view === '3d'}
-            onChange={(b) => setPrefs({ view: b ? '3d' : 'simple' })}
-            label={t('world3d')}
-            hint={t('world3dHint')}
-          />
-          <Switch
             checked={prefs.motion}
             onChange={(b) => setPrefs({ motion: b })}
             label={t('oceanMotion')}

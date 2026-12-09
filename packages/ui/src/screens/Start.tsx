@@ -19,7 +19,6 @@ import {
 } from '@vault/core';
 import { branding } from '../../../../branding.config.ts';
 import { heera } from '../heera.ts';
-import { hasWebGL } from '../world/bus.ts';
 import { t } from '../i18n.ts';
 import { workerKdf } from '../kdf.ts';
 import { stamp, type VaultLocation } from '../platform.ts';
@@ -548,12 +547,9 @@ export function Unlock({ loc, onCancel }: { loc?: VaultLocation; onCancel?: () =
     return () => {
       heera.anchor(null);
       heera.base('idle');
-      heera.typing(0);
     };
   }, []);
   useEffect(() => heera.base(busy ? 'think' : pw ? 'watch' : 'idle'), [busy, pw]);
-  // only the length leaves this field: the 3D guard's chains tighten with each character
-  useEffect(() => heera.typing(pw.length), [pw.length]);
   useBackLayer(mode === 'recovery', () => setMode('password'));
   // Fresh open (e.g. after Android killed the app): no session yet, so read the id from the header.
   const [peeked, setPeeked] = useState<string>();
@@ -590,16 +586,9 @@ export function Unlock({ loc, onCancel }: { loc?: VaultLocation; onCancel?: () =
       setMode('newpw');
       return;
     }
-    heera.celebrate('Arre Malik! Maaf karna, pehchana nahi. Aaiye, ghar chalein. 🙏');
+    heera.celebrate('Arre Malik, aaiye! 🙏');
     haptic('success');
     await settle('slow');
-    // 3D: let the chains break and Jalraj dive in before his house appears
-    if (
-      app.prefs.view === '3d' &&
-      hasWebGL() &&
-      !matchMedia('(prefers-reduced-motion: reduce)').matches
-    )
-      await new Promise((r) => setTimeout(r, 2300));
     if (loc) open({ vault: s.vault, loc, openedFrom: s.openedFrom });
     unlocked();
     if (s.vault.purgeExpiredTrash()) await mutate(() => {});

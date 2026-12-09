@@ -1,9 +1,6 @@
 @import 'tailwindcss';
 /* Fredoka: a rounded, friendly face for headings, buttons and names (bundled, no network) */
 @import '@fontsource-variable/fredoka/wght.css';
-/* Jalraj's world: carved signs (Cinzel) and labels (Nunito), bundled so nothing loads off-device */
-@import '@fontsource/cinzel/700.css';
-@import '@fontsource-variable/nunito/index.css';
 @source '../src';
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -243,10 +240,6 @@ body,
 #root {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);
-  /* its own stacking context: the 3D world (z -1 inside it) then sits above the page body, which would
-     otherwise catch the clicks meant for the doors, and still below every screen */
-  position: relative;
-  z-index: 0;
 }
 
 body {
@@ -263,171 +256,6 @@ h3 {
   border: 2px solid var(--line);
   border-radius: 1.5rem;
   box-shadow: 0 4px 0 var(--edge);
-}
-
-/* ---------------------------------------------------------------- Jalraj's 3D world (world/World.tsx)
-   Behind everything, like the sea. The canvas only gets clicks where the page lets them through (.in-hall). */
-.world {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  background: #072f3a;
-}
-.world canvas {
-  /* #root lets clicks through in the hall (.in-hall); the canvas takes them back */
-  pointer-events: auto;
-  display: block;
-  width: 100%;
-  height: 100%;
-  touch-action: none;
-}
-.world-bubble {
-  position: fixed;
-  left: 0;
-  top: 0;
-  max-width: min(18rem, 80vw);
-  pointer-events: none;
-}
-.world-bubble span {
-  display: block;
-  margin-bottom: 0.75rem;
-  padding: 0.6rem 0.9rem;
-  border-radius: 1rem;
-  background: rgb(6 18 26 / 0.86);
-  color: #f4ecd9;
-  font-weight: 700;
-  line-height: 1.35;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
-}
-.in-hall #root {
-  pointer-events: none;
-}
-.in-hall #root .hall-ui,
-.in-hall #root [role='dialog'] {
-  pointer-events: auto;
-}
-.hall-ui {
-  position: fixed;
-  inset-inline: 0;
-  top: env(safe-area-inset-top);
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.5rem 0.75rem;
-}
-.hall-ui button {
-  color: #f6ebcd;
-  background: rgb(6 18 26 / 0.55);
-}
-.hall-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: #f6ebcd;
-  text-overflow: ellipsis;
-  text-shadow: 0 2px 8px rgb(0 0 0 / 0.6);
-  white-space: nowrap;
-}
-.room-detail {
-  position: fixed;
-  top: calc(env(safe-area-inset-top) + 3.75rem);
-  right: 0.75rem;
-  bottom: 0.75rem;
-  z-index: 25;
-  width: min(30rem, calc(100% - 1.5rem));
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 1.25rem;
-  background: var(--canvas);
-  box-shadow: 0 18px 50px rgb(0 0 0 / 0.45);
-}
-.hall-home {
-  position: fixed;
-  left: 1rem;
-  bottom: calc(env(safe-area-inset-bottom) + 5.5rem);
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  min-height: 2.75rem;
-  padding: 0 1rem 0 0.75rem;
-  border-radius: 999px;
-  background: rgb(6 18 26 / 0.82);
-  color: #f6ebcd;
-  font-weight: 700;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
-}
-.hall-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-/* wide screens: the bar's labels for icon-only buttons are for screen readers only */
-.hall-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.world-status {
-  position: fixed;
-  left: 50%;
-  bottom: 1.25rem;
-  transform: translateX(-50%);
-  padding: 0.45rem 1.1rem;
-  border-radius: 999px;
-  background: rgb(6 18 26 / 0.75);
-  color: #f6ebcd;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-  pointer-events: none;
-}
-/* phones: a thumb bar along the bottom, the item detail as a sheet from below */
-@media (max-width: 767px) {
-  .hall-actions {
-    position: fixed;
-    inset-inline: 0;
-    bottom: 0;
-    justify-content: space-around;
-    padding: 0.4rem 0.5rem calc(env(safe-area-inset-bottom) + 0.4rem);
-    background: rgb(6 18 26 / 0.82);
-    backdrop-filter: blur(8px);
-  }
-  .hall-ui .hall-actions button {
-    flex-direction: column;
-    gap: 0.15rem;
-    min-width: 4.25rem;
-    font-size: 0.75rem;
-    background: transparent;
-  }
-  .hall-label {
-    position: static;
-    width: auto;
-    height: auto;
-    clip-path: none;
-  }
-  .room-detail {
-    top: 20%;
-    inset-inline: 0;
-    bottom: 0;
-    width: auto;
-    z-index: 30;
-    border-radius: 1.25rem 1.25rem 0 0;
-  }
-  .world-status {
-    bottom: calc(env(safe-area-inset-bottom) + 4.75rem);
-  }
-}
-@media (min-width: 768px) {
-  .hall-home {
-    bottom: 1.5rem;
-  }
 }
 
 /* ---------------------------------------------------------------- the sea (Ocean.tsx)

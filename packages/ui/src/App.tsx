@@ -6,8 +6,6 @@ import { Main } from './screens/Main.tsx';
 import { Ocean } from './screens/Ocean.tsx';
 import { Screen, StartScreen, Unlock } from './screens/Start.tsx';
 import { installRipple } from './ui.tsx';
-import { hasWebGL } from './world/bus.ts';
-import { World } from './world/World.tsx';
 
 function Router() {
   const { session, locked } = useApp();
@@ -40,14 +38,8 @@ export function App({ platform }: { platform: Platform }) {
   }, []);
   return (
     <AppProvider platform={platform}>
-      <Backdrop />
+      <Ocean />
       <Router />
     </AppProvider>
   );
-}
-
-/** Jalraj's 3D world when it is on and the device can draw it; the 2D ocean otherwise. */
-function Backdrop() {
-  const { prefs } = useApp();
-  return prefs.view === '3d' && hasWebGL() ? <World /> : <Ocean />;
 }
