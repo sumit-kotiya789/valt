@@ -117,6 +117,7 @@ export function createHall(ctx: Ctx): PlaceView {
   scene.background = new THREE.Color('#072f3a');
   scene.fog = new THREE.FogExp2(new THREE.Color('#0b4250'), 0.034);
   const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+  camera.userData.minAspect = 0; // never widened: phones get their own close-up view instead
   const camBase = new THREE.Vector3(0, 3.3, 10.6),
     camLook = new THREE.Vector3(0, 1.7, -1.2);
 
@@ -393,6 +394,13 @@ export function createHall(ctx: Ctx): PlaceView {
   // ---------- interaction ----------
   const ray = new THREE.Raycaster();
   let hovered = -1;
+  // Phones (a tall screen): the camera stands behind Jalraj's bed facing one door at a time, big enough to
+  // read; a swipe turns to the next door. Wide screens see the whole hall.
+  const STEP = 2.4 / (ROOMS.length - 1);
+  let yaw = 0,
+    yawWant = 0,
+    dragFrom: number | null = null;
+  const curLook = new THREE.Vector3().copy(camLook);
   let flying: {
     t: number;
     from: THREE.Vector3;
@@ -400,6 +408,7 @@ export function createHall(ctx: Ctx): PlaceView {
     inside: THREE.Vector3;
     pick: HallPick;
     done: boolean;
+    look0: THREE.Vector3;
   } | null = null;
   const hits = doors.map((d) => d.hit);
   const tmp = new THREE.Vector3(),
@@ -416,7 +425,15 @@ export function createHall(ctx: Ctx): PlaceView {
     if (!d || flying) return;
     const front = new THREE.Vector3(0, 1.6, 1.6).applyMatrix4(d.g.matrixWorld);
     const inside = new THREE.Vector3(0, 1.5, -1).applyMatrix4(d.g.matrixWorld);
-    flying = { t: 0, from: camera.position.clone(), front, inside, pick: d.room.pick, done: false };
+    flying = {
+      t: 0,
+      from: camera.position.clone(),
+      front,
+      inside,
+      pick: d.room.pick,
+      done: false,
+      look0: curLook.clone(),
+    };
   }
 
   function update(dt: number, t: number) {
@@ -488,18 +505,24 @@ export function createHall(ctx: Ctx): PlaceView {
       flying.t += dt / (ctx.reduceMotion() ? 0.2 : 1.1);
       const u = easeInOut(clamp(flying.t, 0, 1));
       camera.position.lerpVectors(flying.from, flying.front, u);
-      camera.lookAt(look.copy(camLook).lerp(flying.inside, u));
+      camera.lookAt(look.copy(flying.look0).lerp(flying.inside, u));
       if (flying.t > 0.82 && !flying.done) {
         flying.done = true;
         ctx.pick(flying.pick);
       }
+    } else if (camera.aspect < 1) {
+      yaw = lerp(yaw, yawWant, Math.min(1, dt * 6));
+      const s = Math.sin(yaw),
+        c = Math.cos(yaw);
+      camera.position.set(CEN.x - s * 2.6, 3.0, CEN.z + c * 2.6);
+      camera.lookAt(curLook.set(CEN.x + s * RAD, 1.9, CEN.z - c * RAD));
     } else {
       camera.position.set(
         camBase.x + ctx.pointer.x * 0.5 + Math.sin(t * 0.15) * 0.3,
         camBase.y + ctx.pointer.y * 0.25,
         camBase.z,
       );
-      camera.lookAt(camLook);
+      camera.lookAt(curLook.copy(camLook));
     }
   }
 
@@ -515,6 +538,23 @@ export function createHall(ctx: Ctx): PlaceView {
       const p = flying ? null : pick(ndc);
       hovered = p?.door ?? -1;
       ctx.setCursor(p ? 'pointer' : '');
+    },
+    drag(dx) {
+      if (camera.aspect >= 1 || flying) return;
+      dragFrom ??= yawWant;
+      yawWant = clamp(yawWant - dx * 0.008, -1.2, 1.2);
+    },
+    release() {
+      if (dragFrom === null) return;
+      // settle on a door: at least the next one in the direction of the swipe
+      const d = yawWant - dragFrom;
+      const k = yawWant / STEP;
+      yawWant = clamp(
+        (Math.abs(d) < 1e-3 ? Math.round(k) : d > 0 ? Math.ceil(k) : Math.floor(k)) * STEP,
+        -1.2,
+        1.2,
+      );
+      dragFrom = null;
     },
     click(ndc) {
       if (flying) return;

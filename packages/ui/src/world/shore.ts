@@ -47,6 +47,7 @@ export function createShore(ctx: Ctx): PlaceView {
   const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 700);
   const camBase = new THREE.Vector3(-1.7, 2.55, 8.8);
   const camLook = new THREE.Vector3(1.55, 0.26, 1.49);
+  camera.userData.minAspect = 0.75; // phones: widen the view less, so Jalraj stays big
 
   const HORIZON = new THREE.Color('#d9926d'),
     FOG = new THREE.Color('#4b6386');

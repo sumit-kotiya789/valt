@@ -32,6 +32,9 @@ export interface PlaceView {
   bubble(out: THREE.Vector3): boolean;
   pointer?(ndc: THREE.Vector2): void;
   click?(ndc: THREE.Vector2): void;
+  /** A finger or mouse dragged sideways by `dx` CSS pixels; release ends the drag. */
+  drag?(dx: number): void;
+  release?(): void;
   mood?(m: MoodState): void;
   enter?(): void;
   exit?(): void;

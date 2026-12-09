@@ -20,9 +20,6 @@ export interface Hooks {
 
 const MAX_FPS = 30; // ponytail: a fixed 30 fps cap halves GPU work and sea motion still looks smooth; raise for a 60 fps mode
 const IDLE_FPS = 12; // after a while with no input, the water keeps moving but slower
-// Resolution steps for slow GPUs. Never below 1: text on signs must stay sharp, so a slow GPU only loses
-// the extra crispness of a high-density screen.
-const RATIOS = [2, 1.5, 1];
 
 export function startEngine(
   canvas: HTMLCanvasElement,
@@ -37,12 +34,12 @@ export function startEngine(
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
-  renderer.shadowMap.enabled = true;
+  // Always the screen's own sharpness (up to 2x): never a lower resolution, so nothing goes blurry.
+  // Phones pay for that by drawing without shadows instead.
+  const phone = matchMedia('(pointer: coarse)').matches;
+  renderer.shadowMap.enabled = !phone;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  let ratioStep = 0;
-  const applyRatio = () =>
-    renderer.setPixelRatio(Math.max(1, Math.min(devicePixelRatio, RATIOS[ratioStep]!)));
-  applyRatio();
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 
   let lastInput = performance.now();
   const pointer = new THREE.Vector2();
@@ -67,7 +64,7 @@ export function startEngine(
     // tall phone screens: keep the same width of the scene in view rather than cropping its sides
     const baseFov = (p.camera.userData.baseFov as number | undefined) ?? p.camera.fov;
     p.camera.userData.baseFov = baseFov;
-    const minAspect = 1.2;
+    const minAspect = (p.camera.userData.minAspect as number | undefined) ?? 1.2;
     if (p.camera.aspect < minAspect) {
       const h = Math.tan(THREE.MathUtils.degToRad(baseFov / 2)) * (minAspect / p.camera.aspect);
       p.camera.fov = Math.min(92, THREE.MathUtils.radToDeg(2 * Math.atan(h)));
@@ -111,12 +108,22 @@ export function startEngine(
     pointer.copy(ndc(e));
   };
   const onKey = () => (lastInput = performance.now());
-  let down: { x: number; y: number } | null = null;
-  const onCanvasMove = (e: PointerEvent) => current?.pointer?.(ndc(e));
-  const onDown = (e: PointerEvent) => (down = { x: e.clientX, y: e.clientY });
+  // a press that moves becomes a drag (a swipe on phones); one that stays put is a click
+  let down: { x0: number; y0: number; x: number } | null = null;
+  const onCanvasMove = (e: PointerEvent) => {
+    if (down) {
+      current?.drag?.(e.clientX - down.x);
+      down.x = e.clientX;
+    } else current?.pointer?.(ndc(e));
+  };
+  const onDown = (e: PointerEvent) => {
+    down = { x0: e.clientX, y0: e.clientY, x: e.clientX };
+    canvas.setPointerCapture(e.pointerId);
+  };
   const onUp = (e: PointerEvent) => {
-    const moved = down ? Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y) : 99;
+    const moved = down ? Math.abs(e.clientX - down.x0) + Math.abs(e.clientY - down.y0) : 99;
     down = null;
+    current?.release?.();
     if (moved > 8 || away) return;
     current?.pointer?.(ndc(e));
     current?.click?.(ndc(e));
@@ -135,7 +142,6 @@ export function startEngine(
   // the frame loop: capped, slower when idle, paused while a panel covers the world
   const bubbleAt = new THREE.Vector3();
   let last = performance.now();
-  const perf = { frames: 0, since: last + 3000 };
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const fps = (now - lastInput) / 1000 > 20 ? IDLE_FPS : MAX_FPS;
@@ -147,24 +153,6 @@ export function startEngine(
     if (current.bubble(bubbleAt) && bubbleAt.z < 1)
       hooks.bubble({ x: (bubbleAt.x * 0.5 + 0.5) * size.w, y: (-bubbleAt.y * 0.5 + 0.5) * size.h });
     else hooks.bubble(null);
-    // every 2 s after a 3 s warm-up: well under the target frame rate, step the resolution down (never below 1)
-    if (now < perf.since) return;
-    perf.frames++;
-    if (now - perf.since > 2000) {
-      const got = (perf.frames * 1000) / (now - perf.since);
-      if (
-        fps === MAX_FPS &&
-        got < MAX_FPS * 0.75 &&
-        ratioStep < RATIOS.length - 1 &&
-        !document.hidden
-      ) {
-        ratioStep++;
-        applyRatio();
-        resize();
-      }
-      perf.frames = 0;
-      perf.since = now;
-    }
   });
 
   return {
