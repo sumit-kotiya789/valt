@@ -361,6 +361,69 @@ h3 {
   font-weight: 700;
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
 }
+.hall-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+/* wide screens: the bar's labels for icon-only buttons are for screen readers only */
+.hall-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.world-status {
+  position: fixed;
+  left: 50%;
+  bottom: 1.25rem;
+  transform: translateX(-50%);
+  padding: 0.45rem 1.1rem;
+  border-radius: 999px;
+  background: rgb(6 18 26 / 0.75);
+  color: #f6ebcd;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* phones: a thumb bar along the bottom, the item detail as a sheet from below */
+@media (max-width: 767px) {
+  .hall-actions {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    justify-content: space-around;
+    padding: 0.4rem 0.5rem calc(env(safe-area-inset-bottom) + 0.4rem);
+    background: rgb(6 18 26 / 0.82);
+    backdrop-filter: blur(8px);
+  }
+  .hall-ui .hall-actions button {
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 4.25rem;
+    font-size: 0.75rem;
+    background: transparent;
+  }
+  .hall-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+  .room-detail {
+    top: 20%;
+    inset-inline: 0;
+    bottom: 0;
+    width: auto;
+    z-index: 30;
+    border-radius: 1.25rem 1.25rem 0 0;
+  }
+  .world-status {
+    bottom: calc(env(safe-area-inset-bottom) + 4.75rem);
+  }
+}
 @media (min-width: 768px) {
   .hall-home {
     bottom: 1.5rem;

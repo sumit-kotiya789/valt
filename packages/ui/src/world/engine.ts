@@ -15,6 +15,8 @@ export interface Engine {
 export interface Hooks {
   /** Where Jalraj's speech bubble goes, in CSS pixels; null hides it. */
   bubble(at: { x: number; y: number } | null): void;
+  /** The scene's status line ("3 / 9"), or null; called only when it changes. */
+  status(text: string | null): void;
   /** The GPU dropped the context (driver reset, too many apps): the app falls back to the 2D view. */
   lost(): void;
 }
@@ -83,6 +85,11 @@ export function startEngine(
   ro.observe(canvas);
   resize();
 
+  let shownStatus: string | null = null;
+  const setStatus = (s: string | null) => {
+    if (s !== shownStatus) hooks.status((shownStatus = s));
+  };
+
   // a room is built for one view and one set of items; it is rebuilt when either changes
   let room: { key: string; view: PlaceView } | null = null;
   function roomPlace() {
@@ -101,6 +108,7 @@ export function startEngine(
     away = name === 'away';
     if (name === 'away') {
       hooks.bubble(null);
+      setStatus(null);
       return;
     }
     let p: PlaceView | null;
@@ -183,6 +191,7 @@ export function startEngine(
     if (current.bubble(bubbleAt) && bubbleAt.z < 1)
       hooks.bubble({ x: (bubbleAt.x * 0.5 + 0.5) * size.w, y: (-bubbleAt.y * 0.5 + 0.5) * size.h });
     else hooks.bubble(null);
+    setStatus(current.status?.() ?? null);
   });
 
   return {

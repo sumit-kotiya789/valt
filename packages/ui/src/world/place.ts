@@ -43,6 +43,8 @@ export interface PlaceView {
   wheel?(dy: number): void;
   release?(): void;
   mood?(m: MoodState): void;
+  /** A short line shown under the scene, e.g. which item of how many is in front ("3 / 9"). */
+  status?(): string | null;
   enter?(): void;
   exit?(): void;
 }

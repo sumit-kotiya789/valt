@@ -726,6 +726,13 @@ export function createBottleLagoon(ctx: Ctx): PlaceView {
       }
       dragFrom = null;
     },
+    status() {
+      // phones: which bottle of the first ring is in front
+      const n0 = rings[0]?.n ?? 0;
+      if (camera.aspect >= 1 || !n0) return null;
+      const j = (((Math.round((yaw - step0 / 2) / step0) % n0) + n0) % n0) + 1;
+      return `‹  ${j} / ${n0}  ›`;
+    },
     wheel(dy) {
       yawWant += dy * 0.0015;
     },

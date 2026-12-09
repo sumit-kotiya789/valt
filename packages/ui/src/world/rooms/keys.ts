@@ -360,6 +360,13 @@ export function createKeyCave(ctx: Ctx): PlaceView {
     camZWant = 5.2,
     hovered: string | null = null,
     pulse: { id: string; t: number } | null = null;
+  // phones: one key at a time, big, right in front of you; a swipe brings the next or the previous one
+  let focus = 0,
+    swipe = 0;
+  const camX = { now: 0 };
+  const step = (d: number) => {
+    focus = clamp(focus + d, 0, Math.max(0, keys.length - 1));
+  };
   const ray = new THREE.Raycaster();
   const hits: THREE.Object3D[] = [
     ...keys.flatMap((k) => [k.hit, k.tag]),
@@ -386,7 +393,10 @@ export function createKeyCave(ctx: Ctx): PlaceView {
   }
   function open(id: string) {
     const k = keys.find((x) => x.item.id === id);
-    if (k) camZWant = clamp(k.z + 3.0, minZ, 5.2);
+    if (k) {
+      camZWant = clamp(k.z + 3.0, minZ, 5.2);
+      focus = k.i;
+    }
     pulse = { id, t: 0 };
     ctx.open(id);
   }
@@ -398,10 +408,19 @@ export function createKeyCave(ctx: Ctx): PlaceView {
     rays.update(dt, t);
     snow.update(dt, t);
     bubbles.update(dt, t);
-    camZ = lerp(camZ, camZWant, Math.min(1, dt * 3));
-    // phones look down the line of keys from a little higher, so each plate sits above the one before it
-    camera.position.set(ctx.pointer.x * 0.35, (narrow ? 2.5 : 1.55) + ctx.pointer.y * 0.15, camZ);
-    camera.lookAt(ctx.pointer.x * 0.6, narrow ? 1.25 : 1.45, camZ - 6);
+    const fk = keys[focus];
+    if (narrow && fk) {
+      // stand a couple of metres in front of the key in focus, a little above it, so it and its plate fill the screen
+      camZ = lerp(camZ, fk.z + 2.3, Math.min(1, dt * 4));
+      camX.now = lerp(camX.now, fk.hookPos.x * 0.5, Math.min(1, dt * 4));
+      camera.position.set(camX.now + ctx.pointer.x * 0.15, 2.2 + ctx.pointer.y * 0.08, camZ);
+      camera.lookAt(fk.hookPos.x, 1.8, fk.z);
+    } else {
+      camZ = lerp(camZ, camZWant, Math.min(1, dt * 3));
+      camX.now = 0;
+      camera.position.set(ctx.pointer.x * 0.35, 1.55 + ctx.pointer.y * 0.15, camZ);
+      camera.lookAt(ctx.pointer.x * 0.6, 1.45, camZ - 6);
+    }
     camera.updateMatrixWorld();
     if (pulse) pulse.t += dt;
 
@@ -499,14 +518,24 @@ export function createKeyCave(ctx: Ctx): PlaceView {
       if ('id' in p && p.id) open(p.id);
       else if ('friend' in p && p.friend) setFilter(p.friend.name);
     },
-    drag(_dx, dy) {
-      walk(dy * 0.02);
+    drag(dx, dy) {
+      if (narrow) swipe += Math.abs(dx) >= Math.abs(dy) ? -dx : -dy;
+      else walk(dy * 0.02);
+    },
+    release() {
+      if (Math.abs(swipe) > 40) step(Math.sign(swipe));
+      swipe = 0;
     },
     wheel(dy) {
-      walk(-dy * 0.006);
+      if (narrow) step(Math.sign(dy));
+      else walk(-dy * 0.006);
+    },
+    status() {
+      return narrow && keys.length ? `‹  ${focus + 1} / ${keys.length}  ›` : null;
     },
     enter() {
       pulse = null;
+      focus = 0;
       if (!items.length) ctx.say('Gufa khaali hai. Upar "+ New" se pehli chaabi banao.', 4000);
     },
     exit() {

@@ -17,6 +17,7 @@ export function World() {
   const engine = useRef<Engine | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
   const mood = useSyncExternalStore(heera.on, heera.get);
   const bus = useSyncExternalStore(worldBus.on, worldBus.get);
 
@@ -71,6 +72,7 @@ export function World() {
               if (at)
                 el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%, -100%)`;
             },
+            status: setStatus,
             lost: () => setFailed(true),
           },
         );
@@ -99,6 +101,7 @@ export function World() {
       <div ref={bubble} className="world-bubble" style={{ visibility: 'hidden' }}>
         {prefs.talk && mood.text ? <span>{mood.text}</span> : null}
       </div>
+      {status && <div className="world-status">{status}</div>}
     </div>
   );
 }

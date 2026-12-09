@@ -549,6 +549,11 @@ export function createHall(ctx: Ctx): PlaceView {
       dragFrom ??= yawWant;
       yawWant = clamp(yawWant - dx * 0.008, -1.2, 1.2);
     },
+    status() {
+      if (camera.aspect >= 1 || flying) return null;
+      const i = Math.round(yawWant / STEP) + (ROOMS.length - 1) / 2;
+      return `‹  ${ROOMS[i]?.name ?? ''}  ›`;
+    },
     release() {
       if (dragFrom === null) return;
       // settle on a door: at least the next one in the direction of the swipe

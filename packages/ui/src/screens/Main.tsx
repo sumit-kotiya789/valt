@@ -519,6 +519,7 @@ export function Main() {
           }
           onClose={() => select(null)}
           onExport={() => setDialog('export')}
+          onLock={() => void lock()}
         />
       ) : (
         <>
@@ -1845,16 +1846,21 @@ function HallBar({
   return (
     <div className="hall-ui">
       <h1 className="hall-title">{t('hallTitle')}</h1>
-      <Button variant="ghost" onClick={onAll}>
-        <Icon name="search" className="size-5" />
-        {t('hallAll')}
-      </Button>
-      <Button variant="ghost" aria-label={t('settings')} onClick={onSettings}>
-        <Icon name="gear" className="size-6" />
-      </Button>
-      <Button variant="ghost" aria-label={t('lock')} onClick={onLock}>
-        <Icon name="lock" className="size-6" />
-      </Button>
+      {/* wide screens: top right; phones: a bar along the bottom, in thumb reach */}
+      <nav className="hall-actions">
+        <Button variant="ghost" onClick={onAll}>
+          <Icon name="search" className="size-5" />
+          {t('hallAll')}
+        </Button>
+        <Button variant="ghost" onClick={onSettings}>
+          <Icon name="gear" className="size-5" />
+          <span className="hall-label">{t('settings')}</span>
+        </Button>
+        <Button variant="ghost" onClick={onLock}>
+          <Icon name="lock" className="size-5" />
+          <span className="hall-label">{t('lock')}</span>
+        </Button>
+      </nav>
     </div>
   );
 }
@@ -1868,6 +1874,7 @@ function RoomView({
   onNew,
   onClose,
   onExport,
+  onLock,
 }: {
   title: string;
   selected: Id | null;
@@ -1876,23 +1883,30 @@ function RoomView({
   onNew: () => void;
   onClose: () => void;
   onExport: () => void;
+  onLock: () => void;
 }) {
   return (
     <>
       <div className="hall-ui">
-        <Button variant="ghost" onClick={onHome}>
-          <Icon name="chevron" className="size-5 rotate-180" />
-          {t('hallHome')}
-        </Button>
         <h1 className="hall-title">{title}</h1>
-        <Button variant="ghost" onClick={onNew}>
-          <Icon name="plus" className="size-5" />
-          {t('newItem')}
-        </Button>
-        <Button variant="ghost" onClick={onList}>
-          <Icon name="menu" className="size-5" />
-          {t('roomList')}
-        </Button>
+        <nav className="hall-actions">
+          <Button variant="ghost" onClick={onHome}>
+            <Icon name="chevron" className="size-5 rotate-180" />
+            {t('hallHome')}
+          </Button>
+          <Button variant="ghost" onClick={onList}>
+            <Icon name="menu" className="size-5" />
+            {t('roomList')}
+          </Button>
+          <Button variant="ghost" onClick={onNew}>
+            <Icon name="plus" className="size-5" />
+            {t('newItem')}
+          </Button>
+          <Button variant="ghost" onClick={onLock}>
+            <Icon name="lock" className="size-5" />
+            <span className="hall-label">{t('lock')}</span>
+          </Button>
+        </nav>
       </div>
       {selected && (
         <aside className="room-detail hall-ui">
