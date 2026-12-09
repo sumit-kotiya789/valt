@@ -5,6 +5,7 @@ import { createHall } from './hall.ts';
 import type { Place } from './bus.ts';
 import type { Ctx, MoodState, PlaceView } from './place.ts';
 import { createShore } from './shore.ts';
+import { createRoom } from './rooms/index.ts';
 
 export interface Engine {
   go(place: Place): void;
@@ -82,6 +83,19 @@ export function startEngine(
   ro.observe(canvas);
   resize();
 
+  // a room is built for one view and one set of items; it is rebuilt when either changes
+  let room: { key: string; view: PlaceView } | null = null;
+  function roomPlace() {
+    const pick = ctx.room();
+    if (!pick) return null;
+    const key = JSON.stringify(pick) + '|' + JSON.stringify(ctx.items());
+    if (room?.key !== key) {
+      if (room) disposeScene(room.view.scene);
+      room = { key, view: createRoom(ctx, pick) };
+    }
+    return room.view;
+  }
+
   function go(name: Place) {
     const wasAway = away;
     away = name === 'away';
@@ -89,11 +103,16 @@ export function startEngine(
       hooks.bubble(null);
       return;
     }
-    let p = places[name];
-    if (!p) {
-      p = makers[name](ctx);
-      places[name] = p;
+    let p: PlaceView | null;
+    if (name === 'room') p = roomPlace();
+    else {
+      p = places[name] ?? null;
+      if (!p) {
+        p = makers[name](ctx);
+        places[name] = p;
+      }
     }
+    if (!p) return;
     // back from a list to the same place still re-enters it: the hall's camera has flown into a door
     // and must come back out
     if (p === current && !wasAway) return;
@@ -114,15 +133,16 @@ export function startEngine(
   };
   const onKey = () => (lastInput = performance.now());
   // a press that moves becomes a drag (a swipe on phones); one that stays put is a click
-  let down: { x0: number; y0: number; x: number } | null = null;
+  let down: { x0: number; y0: number; x: number; y: number } | null = null;
   const onCanvasMove = (e: PointerEvent) => {
     if (down) {
-      current?.drag?.(e.clientX - down.x);
+      current?.drag?.(e.clientX - down.x, e.clientY - down.y);
       down.x = e.clientX;
+      down.y = e.clientY;
     } else current?.pointer?.(ndc(e));
   };
   const onDown = (e: PointerEvent) => {
-    down = { x0: e.clientX, y0: e.clientY, x: e.clientX };
+    down = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
     canvas.setPointerCapture(e.pointerId);
   };
   const onUp = (e: PointerEvent) => {
@@ -138,6 +158,11 @@ export function startEngine(
   canvas.addEventListener('pointermove', onCanvasMove);
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointerup', onUp);
+  const onWheel = (e: WheelEvent) => {
+    lastInput = performance.now();
+    current?.wheel?.(e.deltaY);
+  };
+  canvas.addEventListener('wheel', onWheel, { passive: true });
   const onLost = (e: Event) => {
     e.preventDefault();
     hooks.lost();
@@ -171,13 +196,18 @@ export function startEngine(
       canvas.removeEventListener('pointermove', onCanvasMove);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('webglcontextlost', onLost);
-      for (const p of Object.values(places))
-        p?.scene.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (m.geometry) m.geometry.dispose();
-        });
+      for (const p of Object.values(places)) if (p) disposeScene(p.scene);
+      if (room) disposeScene(room.view.scene);
       renderer.dispose();
     },
   };
+}
+
+function disposeScene(scene: THREE.Scene) {
+  scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.geometry) m.geometry.dispose();
+  });
 }

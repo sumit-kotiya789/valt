@@ -332,6 +332,19 @@ h3 {
   text-shadow: 0 2px 8px rgb(0 0 0 / 0.6);
   white-space: nowrap;
 }
+.room-detail {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 3.75rem);
+  right: 0.75rem;
+  bottom: 0.75rem;
+  z-index: 25;
+  width: min(30rem, calc(100% - 1.5rem));
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  background: var(--canvas);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.45);
+}
 .hall-home {
   position: fixed;
   left: 1rem;

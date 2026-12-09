@@ -35,7 +35,7 @@ import { heera } from '../heera.ts';
 import { t } from '../i18n.ts';
 import { streamChunks } from '../platform.ts';
 import { useApp } from '../state.tsx';
-import { hasWebGL, worldBus } from '../world/bus.ts';
+import { has3DRoom, hasWebGL, worldBus, type HallPick, type RoomItem } from '../world/bus.ts';
 import { Button, Icon, Input, Modal, cx, fmtDate, fmtSize, haptic, useBackLayer } from '../ui.tsx';
 import {
   ExportDialog,
@@ -192,27 +192,44 @@ export function Main() {
     scroller.current?.scrollTo({ top: 0 });
   };
 
-  // 3D: Jalraj's hall is home. A door (or a creature) opens its list over the world; "Ghar" goes back.
+  // 3D: Jalraj's hall is home. A door opens its 3D room (or the list, for views without one yet); a creature
+  // opens its tag's list; "Ghar" goes back. In a room, clicking an item opens its detail beside it.
   const world3d = prefs.view === '3d' && hasWebGL();
-  const [hall, setHall] = useState(true);
-  const inHall = world3d && hall;
+  const [mode, setMode] = useState<'hall' | 'room' | 'list'>('hall');
+  const inWorld = world3d && mode !== 'list';
+  const roomItems = useMemo<RoomItem[]>(
+    () =>
+      items.map((it) => ({
+        id: it.id,
+        title: it.title,
+        sub: subtitle(it),
+        tags: it.tags,
+        created: it.createdAt,
+      })),
+    [items],
+  );
   useEffect(() => {
     if (!world3d) return;
-    worldBus.set({ place: hall ? 'hall' : 'away' });
-    // the page lets clicks through to the 3D doors; only the hall's own bar and dialogs catch them
-    document.documentElement.classList.toggle('in-hall', hall);
+    worldBus.set({
+      place: mode === 'list' ? 'away' : mode,
+      room: mode === 'room' ? (view as HallPick) : null,
+      items: mode === 'room' ? roomItems : [],
+    });
+    // the page lets clicks through to the 3D world; only its own bars, panels and dialogs catch them
+    document.documentElement.classList.toggle('in-hall', mode !== 'list');
     return () => document.documentElement.classList.remove('in-hall');
-  }, [world3d, hall]);
+  }, [world3d, mode, view, roomItems]);
   useEffect(
     () =>
       worldBus.onPick((p) => {
         setView(p);
-        setHall(false);
+        setMode(has3DRoom(p) ? 'room' : 'list');
       }),
     // setView only touches state setters and a ref
     [],
   );
-  useBackLayer(world3d && !hall && selected === null, () => setHall(true));
+  useEffect(() => worldBus.onOpen((id) => select(id)), [select]);
+  useBackLayer(world3d && mode !== 'hall' && selected === null, () => setMode('hall'));
 
   const addFiles = useCallback(
     async (files: { file: File; path: string[] }[]) => {
@@ -482,14 +499,24 @@ export function Main() {
 
   return (
     <div className="with-list-timeline flex h-full flex-col">
-      {inHall ? (
+      {inWorld && mode === 'hall' ? (
         <HallBar
           onAll={() => {
             setView({ type: 'all' });
-            setHall(false);
+            setMode('list');
           }}
           onSettings={() => setDialog('settings')}
           onLock={() => void lock()}
+        />
+      ) : inWorld ? (
+        <RoomView
+          title={`${title} · ${items.length}`}
+          selected={selected && idx.items[selected] ? selected : null}
+          onHome={() => setMode('hall')}
+          onList={() => setMode('list')}
+          onNew={() => setDialog('credential')}
+          onClose={() => select(null)}
+          onExport={() => setDialog('export')}
         />
       ) : (
         <>
@@ -787,7 +814,7 @@ export function Main() {
             ))}
           </nav>
           {world3d && (
-            <button type="button" className="hall-home pressable" onClick={() => setHall(true)}>
+            <button type="button" className="hall-home pressable" onClick={() => setMode('hall')}>
               <Icon name="chevron" className="size-5 rotate-180" />
               {t('hallHome')}
             </button>
@@ -1827,5 +1854,49 @@ function HallBar({
         <Icon name="lock" className="size-6" />
       </Button>
     </div>
+  );
+}
+
+/** A 3D room's 2D chrome: back to the hall, the room's name, new item, the list; an opened item beside it. */
+function RoomView({
+  title,
+  selected,
+  onHome,
+  onList,
+  onNew,
+  onClose,
+  onExport,
+}: {
+  title: string;
+  selected: Id | null;
+  onHome: () => void;
+  onList: () => void;
+  onNew: () => void;
+  onClose: () => void;
+  onExport: () => void;
+}) {
+  return (
+    <>
+      <div className="hall-ui">
+        <Button variant="ghost" onClick={onHome}>
+          <Icon name="chevron" className="size-5 rotate-180" />
+          {t('hallHome')}
+        </Button>
+        <h1 className="hall-title">{title}</h1>
+        <Button variant="ghost" onClick={onNew}>
+          <Icon name="plus" className="size-5" />
+          {t('newItem')}
+        </Button>
+        <Button variant="ghost" onClick={onList}>
+          <Icon name="menu" className="size-5" />
+          {t('roomList')}
+        </Button>
+      </div>
+      {selected && (
+        <aside className="room-detail hall-ui">
+          <ItemDetail id={selected} onBack={onClose} onExport={onExport} />
+        </aside>
+      )}
+    </>
   );
 }

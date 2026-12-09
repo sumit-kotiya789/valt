@@ -9,16 +9,32 @@ export type HallPick =
   | { type: 'kind'; id: ItemKind }
   | { type: 'favorites' | 'expiring' | 'trash' }
   | { type: 'tag'; id: string };
-/** shore: the lock screen; hall: Jalraj's house; away: a 2D panel covers the world, so it draws slowly. */
-export type Place = 'shore' | 'hall' | 'away';
+/** shore: the lock screen; hall: Jalraj's house; room: one of its 3D rooms; away: a 2D list covers the world. */
+export type Place = 'shore' | 'hall' | 'room' | 'away';
+
+/** What a 3D room shows of an item: never a password or any other secret field. */
+export interface RoomItem {
+  id: string;
+  title: string;
+  /** The list's second line (a username, a file name...). */
+  sub: string;
+  tags: string[];
+  created: number;
+}
+
+/** Views that already have a 3D room; the others open the list. */
+export const has3DRoom = (p: HallPick) => p.type === 'kind' && p.id === 'credential';
 
 interface State {
   place: Place;
   tags: string[];
+  room: HallPick | null;
+  items: RoomItem[];
 }
-let state: State = { place: 'shore', tags: [] };
+let state: State = { place: 'shore', tags: [], room: null, items: [] };
 const subs = new Set<() => void>();
 let picker: ((p: HallPick) => void) | null = null;
+let opener: ((id: string) => void) | null = null;
 
 export const worldBus = {
   get: () => state,
@@ -39,6 +55,16 @@ export const worldBus = {
   },
   pick(p: HallPick) {
     picker?.(p);
+  },
+  /** Main opens an item's detail when it is clicked in a room. */
+  onOpen(fn: (id: string) => void) {
+    opener = fn;
+    return () => {
+      if (opener === fn) opener = null;
+    };
+  },
+  open(id: string) {
+    opener?.(id);
   },
 };
 

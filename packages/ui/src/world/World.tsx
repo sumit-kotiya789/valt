@@ -21,7 +21,7 @@ export function World() {
   const bus = useSyncExternalStore(worldBus.on, worldBus.get);
 
   const open = !!session && !locked && !session.vault.locked && !session.vault.needsNewPassword;
-  const place: Place = !open ? 'shore' : bus.place === 'away' ? 'away' : 'hall';
+  const place: Place = !open ? 'shore' : bus.place === 'shore' ? 'hall' : bus.place;
 
   // the vault's tags, most used first: they walk the hall as creature friends
   const vault = open ? session.vault : null;
@@ -57,6 +57,9 @@ export function World() {
             say: (text, ms) => talk.current && heera.say(text, ms),
             pick: (p) => worldBus.pick(p),
             tags: () => tagsRef.current,
+            room: () => worldBus.get().room,
+            items: () => worldBus.get().items,
+            open: (id) => worldBus.open(id),
             reduceMotion: () =>
               matchMedia('(prefers-reduced-motion: reduce)').matches || !prefs.motion,
           },
@@ -84,7 +87,7 @@ export function World() {
 
   useEffect(() => {
     if (ready) engine.current?.go(place);
-  }, [ready, place]);
+  }, [ready, place, bus.room, bus.items]);
   useEffect(() => {
     if (ready) engine.current?.mood({ base: mood.base, flash: mood.flash, typed: mood.typed });
   }, [ready, mood]);

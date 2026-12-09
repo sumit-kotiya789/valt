@@ -97,8 +97,13 @@ export const ROOMS: Room[] = [
   { name: 'Lava daraar', sub: 'Trash', glow: '#ff6331', emblem: 'lava', pick: { type: 'trash' } },
 ];
 // the first tag is the red crab; the rest take turns as a hermit crab or a snail
-const FRIEND_TINTS = ['#c63f32', '#7c6bd6', '#d98d2f', '#2a9d8f', '#d35490'];
-function friendFor(i: number): { make: () => Creature; tint: string; label: string } {
+export const FRIEND_TINTS = ['#c63f32', '#7c6bd6', '#d98d2f', '#2a9d8f', '#d35490'];
+/** A tag's colour: its creature's shell colour (tags are ranked most used first). */
+export const tagTint = (name: string, tags: string[]) => {
+  const i = tags.indexOf(name);
+  return i < 0 ? '#6a6458' : FRIEND_TINTS[i % FRIEND_TINTS.length]!;
+};
+export function friendFor(i: number): { make: () => Creature; tint: string; label: string } {
   const tint = FRIEND_TINTS[i % FRIEND_TINTS.length]!;
   const label = new THREE.Color(tint).lerp(new THREE.Color('#ffffff'), 0.78).getStyle();
   if (i === 0) return { make: () => makeCrab(tint, 1.3), tint, label };

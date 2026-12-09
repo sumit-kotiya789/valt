@@ -1,7 +1,7 @@
 // What every 3D place (the shore, the hall, the rooms) gives the engine, and what the engine gives it.
 import type * as THREE from 'three';
 import type { Mood } from '../heera.ts';
-import type { HallPick } from './bus.ts';
+import type { HallPick, RoomItem } from './bus.ts';
 
 export interface Ctx {
   /** Mouse or finger position, -1..1 on both axes, for a little parallax. */
@@ -14,6 +14,11 @@ export interface Ctx {
   pick(p: HallPick): void;
   /** The vault's tag names, most used first. */
   tags(): string[];
+  /** The room being shown and its items. */
+  room(): HallPick | null;
+  items(): RoomItem[];
+  /** An item was clicked in a room: the app opens its detail. */
+  open(id: string): void;
   reduceMotion(): boolean;
 }
 
@@ -32,8 +37,10 @@ export interface PlaceView {
   bubble(out: THREE.Vector3): boolean;
   pointer?(ndc: THREE.Vector2): void;
   click?(ndc: THREE.Vector2): void;
-  /** A finger or mouse dragged sideways by `dx` CSS pixels; release ends the drag. */
-  drag?(dx: number): void;
+  /** A finger or mouse dragged by `dx`, `dy` CSS pixels; release ends the drag. */
+  drag?(dx: number, dy: number): void;
+  /** The mouse wheel, in CSS pixels. */
+  wheel?(dy: number): void;
   release?(): void;
   mood?(m: MoodState): void;
   enter?(): void;

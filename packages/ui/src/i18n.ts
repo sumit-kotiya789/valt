@@ -346,6 +346,7 @@ const en = {
   hallTitle: "Jalraj's house",
   hallAll: 'All items',
   hallHome: 'Ghar',
+  roomList: 'List',
   heeraTalk: 'Heera talks',
   heeraTalkHint: 'Greetings and roasts in speech bubbles',
   heeraRoam: 'Heera swims over panels',
