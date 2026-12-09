@@ -15,8 +15,9 @@ import { heera, step, type Body, type World } from '../heera.ts';
 import { useApp } from '../state.tsx';
 import { cx, motionMs } from '../ui.tsx';
 
-const W = 140; // Heera's box, px (= SVG viewBox units)
-const H = 90;
+const W = 100; // Heera's box, px (the SVG viewBox is 140 x 90)
+const H = 64;
+const K = W / 140; // viewBox units to px
 
 /** Nothing of the app is under this point: Heera shows at full strength there. */
 function openWater(x: number, y: number) {
@@ -33,6 +34,7 @@ export function Ocean() {
   const bubble = useRef<HTMLDivElement>(null);
   const sea = useRef<HTMLDivElement>(null);
   const pupil = useRef<SVGGElement>(null);
+  const zoom = useRef<SVGGElement>(null);
   const roam = useRef(prefs.roam);
   roam.current = prefs.roam;
 
@@ -57,7 +59,7 @@ export function Ocean() {
       const r = s.anchor?.getBoundingClientRect();
       const x = r ? r.left + r.width / 2 : innerWidth - 90;
       const y = r ? r.top + r.height / 2 : innerHeight - 80;
-      node.current!.style.transform = `translate3d(${x - W / 2}px, ${y - H / 2}px, 0)`;
+      node.current!.style.transform = `translate3d(${Math.round(x - W / 2)}px, ${Math.round(y - H / 2)}px, 0)`;
       node.current!.style.opacity = s.anchor || openWater(x, y) ? '1' : roam.current ? '0.22' : '0';
       bubble.current!.style.transform = `translate3d(${x}px, ${y - H / 2}px, 0)`;
     };
@@ -95,6 +97,7 @@ export function Ocean() {
     let home: World['home'] = null;
     let gravity = { x: 0, y: 0 };
     let pointer = { x: 0, y: 0, at: 0, mouse: false };
+    let goto = { x: 0, y: 0, until: 0 }; // a click: swim there for 2 s, then roam again
     let active = performance.now();
     const minFrame = platform.kind === 'android' ? 30 : 0; // ~30 fps on phones: battery
 
@@ -131,7 +134,9 @@ export function Ocean() {
       }
       const mood = st.flash ?? st.base;
       let target = anchorPt;
-      if (target && mood === 'think') {
+      if (now < goto.until && mood !== 'think') {
+        target = { x: goto.x + (b.x < goto.x ? -30 : 30), y: goto.y }; // head toward the click
+      } else if (target && mood === 'think') {
         // the loader: laps around his spot while the password is checked
         const a = now / 550;
         target = { x: target.x + Math.cos(a) * 64, y: target.y + Math.sin(a) * 24 };
@@ -148,7 +153,14 @@ export function Ocean() {
       b = step(
         b,
         dt,
-        { w: innerWidth, h: innerHeight, target, home, gravity, speed: anchorPt ? 120 : 50 },
+        {
+          w: innerWidth,
+          h: innerHeight,
+          target,
+          home,
+          gravity,
+          speed: now < goto.until ? 170 : anchorPt ? 120 : 50,
+        },
         Math.random,
       );
       if (b.vx < -10) left = true;
@@ -158,13 +170,14 @@ export function Ocean() {
         Math.min(28, (Math.atan2(b.vy, Math.abs(b.vx) + 1) * 180) / Math.PI),
       );
       const bob = Math.sin(now / 650) * 3;
-      el.style.transform = `translate3d(${b.x - W / 2}px, ${b.y - H / 2 + bob}px, 0) rotate(${(left ? -pitch : pitch) + b.rot}deg) scaleX(${left ? -1 : 1})`;
+      // whole pixels: a fractional offset makes the browser resample him (blurry)
+      el.style.transform = `translate3d(${Math.round(b.x - W / 2)}px, ${Math.round(b.y - H / 2 + bob)}px, 0) rotate(${(left ? -pitch : pitch) + b.rot}deg) scaleX(${left ? -1 : 1})`;
       const sp = Math.hypot(b.vx, b.vy);
       const next = mood === 'think' ? '0.4s' : sp > 140 ? '0.45s' : sp > 35 ? '0.9s' : '1.6s';
       if (next !== stroke) el.style.setProperty('--stroke', (stroke = next));
       if (pointer.at && pupil.current) {
-        const gx = pointer.x - (b.x + (left ? -50 : 50));
-        const gy = pointer.y - (b.y - 9);
+        const gx = pointer.x - (b.x + (left ? -51 : 51) * K);
+        const gy = pointer.y - (b.y - 9 * K);
         const d = Math.hypot(gx, gy) || 1;
         pupil.current.setAttribute(
           'transform',
@@ -175,8 +188,8 @@ export function Ocean() {
         probe = now;
         el.style.opacity = st.anchor || openWater(b.x, b.y) ? '1' : roam.current ? '0.22' : '0';
       }
-      const hx = Math.max(110, Math.min(innerWidth - 110, b.x + (left ? -40 : 40)));
-      say.style.transform = `translate3d(${hx}px, ${Math.max(70, b.y - H / 2 + bob - 4)}px, 0)`;
+      const hx = Math.max(110, Math.min(innerWidth - 110, b.x + (left ? -40 : 40) * K));
+      say.style.transform = `translate3d(${Math.round(hx)}px, ${Math.round(Math.max(70, b.y - H / 2 + bob - 4))}px, 0)`;
     };
     const wake = () => {
       active = performance.now();
@@ -196,14 +209,16 @@ export function Ocean() {
     };
     const onDown = (e: PointerEvent) => {
       onMove(e);
-      const dx = b.x - e.clientX;
-      const dy = b.y - e.clientY;
-      const d = Math.hypot(dx, dy) || 1;
-      if (d < 80 && !heera.get().anchor) {
-        // startled: darts away and ducks into his shell for a moment
-        heera.kick((dx / d) * 380, (dy / d) * 300);
-        heera.flash('hide', 700);
-      }
+      goto = { x: e.clientX, y: e.clientY, until: performance.now() + 2000 };
+    };
+    const onKey = () => {
+      wake();
+      // watching the password: every key press, the lens zooms in on it
+      if (heera.get().base === 'watch')
+        zoom.current?.animate(
+          [{ transform: 'scale(1)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }],
+          { duration: 260, easing: 'ease-out' },
+        );
     };
     let prev: { x: number; y: number; z: number } | null = null;
     let shakeAt = 0;
@@ -244,7 +259,7 @@ export function Ocean() {
     };
     addEventListener('pointermove', onMove, { passive: true });
     addEventListener('pointerdown', onDown, { passive: true, capture: true });
-    addEventListener('keydown', wake);
+    addEventListener('keydown', onKey);
     document.addEventListener('visibilitychange', onVis);
     if (platform.kind !== 'desktop') addEventListener('devicemotion', onMotion);
     wake();
@@ -252,7 +267,7 @@ export function Ocean() {
       cancelAnimationFrame(raf);
       removeEventListener('pointermove', onMove);
       removeEventListener('pointerdown', onDown, { capture: true });
-      removeEventListener('keydown', wake);
+      removeEventListener('keydown', onKey);
       document.removeEventListener('visibilitychange', onVis);
       removeEventListener('devicemotion', onMotion);
     };
@@ -269,7 +284,7 @@ export function Ocean() {
         className={cx('heera', still && 'still')}
         data-testid="heera"
       >
-        <HeeraSvg pupil={pupil} />
+        <HeeraSvg pupil={pupil} zoom={zoom} />
       </div>
       <div ref={bubble} aria-live="polite" className="heera-say">
         {prefs.talk && s.text && (
@@ -327,10 +342,12 @@ function Sea({ ref, still }: { ref: Ref<HTMLDivElement>; still: boolean }) {
   );
 }
 
-/** Heera, side view facing right. Moods are CSS on [data-mood] (styles.css). The centre plate
- *  of his shell is a heera (diamond) with a keyhole: he is the vault. */
-function HeeraSvg({ pupil }: { pupil: Ref<SVGGElement> }) {
+/** Heera, side view facing right, cartoon style with ink outlines. Moods are CSS on
+ *  [data-mood] (styles.css). The centre plate of his shell is a heera (diamond) with a keyhole:
+ *  he is the vault. */
+function HeeraSvg({ pupil, zoom }: { pupil: Ref<SVGGElement>; zoom: Ref<SVGGElement> }) {
   const ink = '#0b2530';
+  const line = { stroke: ink, strokeWidth: 2.2, strokeLinejoin: 'round' } as const;
   return (
     <svg viewBox="0 0 140 90">
       <defs>
@@ -339,20 +356,33 @@ function HeeraSvg({ pupil }: { pupil: Ref<SVGGElement> }) {
           <stop offset="1" stopColor="#0f766e" />
         </linearGradient>
         <linearGradient id="heera-skin" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#a7f3d0" />
+          <stop offset="0" stopColor="#bbf7d0" />
           <stop offset="1" stopColor="#4ade80" />
         </linearGradient>
       </defs>
       {/* far flippers, in shadow behind the body */}
-      <path className="h-fl front far" d="M82 57 q24 4 32 18 q-18 2 -34 -11z" fill="#34a26f" />
-      <path className="h-fl back far" d="M38 58 q-15 6 -19 16 q13 0 23 -10z" fill="#34a26f" />
-      <path d="M22 55 l-11 3 l11 4z" fill="url(#heera-skin)" />
+      <path
+        className="h-fl front far"
+        d="M82 57 q24 4 32 18 q-18 2 -34 -11z"
+        fill="#34a26f"
+        {...line}
+      />
+      <path
+        className="h-fl back far"
+        d="M38 58 q-15 6 -19 16 q13 0 23 -10z"
+        fill="#34a26f"
+        {...line}
+      />
+      <path d="M22 55 l-11 3 l11 4z" fill="url(#heera-skin)" {...line} />
       <g className="h-head">
+        {/* outline of neck + head as one shape: fat ink strokes under, fills on top */}
+        <ellipse cx="102" cy="48" rx="11" ry="8" fill={ink} stroke={ink} strokeWidth="4.4" />
+        <circle cx="116" cy="38" r="15" fill={ink} stroke={ink} strokeWidth="4.4" />
         <ellipse cx="102" cy="48" rx="11" ry="8" fill="url(#heera-skin)" />
         <circle cx="116" cy="38" r="15" fill="url(#heera-skin)" />
-        <ellipse cx="110" cy="46" rx="4" ry="2.4" fill="#f9a8d4" opacity="0.75" />
+        <ellipse cx="110" cy="46" rx="4" ry="2.4" fill="#f9a8d4" opacity="0.8" />
         <g className="h-eye">
-          <ellipse cx="120" cy="35" rx="5.5" ry="6.2" fill="#fff" />
+          <ellipse cx="120" cy="35" rx="5.5" ry="6.2" fill="#fff" stroke={ink} strokeWidth="1.4" />
           <g ref={pupil}>
             <circle cx="121" cy="36" r="3.2" fill={ink} />
             <circle cx="122.3" cy="34.6" r="1.1" fill="#fff" />
@@ -382,19 +412,18 @@ function HeeraSvg({ pupil }: { pupil: Ref<SVGGElement> }) {
           strokeLinecap="round"
         />
         <path
-          d="M122 45 q3 3 6 0"
+          d="M121 46 q3.5 3.5 7 0"
           stroke={ink}
           strokeWidth="1.8"
           fill="none"
           strokeLinecap="round"
         />
       </g>
-      <path d="M24 56 Q60 70 98 56 Q60 63 24 56z" fill="#fde68a" />
+      <path d="M24 56 Q60 70 98 56 Q60 63 24 56z" fill="#fde68a" {...line} />
       <path
         d="M20 56 C22 26 44 12 62 12 C82 12 100 26 100 56 Q60 64 20 56z"
         fill="url(#heera-shell)"
-        stroke="#0b5e57"
-        strokeWidth="2"
+        {...line}
       />
       <path
         d="M32 50 L40 34 L52 26 M88 50 L82 34 L72 26 M40 34 L50 46 M82 34 L72 46"
@@ -404,7 +433,7 @@ function HeeraSvg({ pupil }: { pupil: Ref<SVGGElement> }) {
         strokeLinecap="round"
         opacity="0.55"
       />
-      <path d="M61 22 L72 33 L61 49 L50 33z" fill="#a5f3fc" stroke="#0e7490" strokeWidth="1.6" />
+      <path d="M61 22 L72 33 L61 49 L50 33z" fill="#a5f3fc" stroke="#0e7490" strokeWidth="1.8" />
       <circle cx="61" cy="31" r="3.4" fill="#0e7490" />
       <path d="M59.4 33 h3.2 l1 7 h-5.2z" fill="#0e7490" />
       <path
@@ -417,7 +446,7 @@ function HeeraSvg({ pupil }: { pupil: Ref<SVGGElement> }) {
       <path
         d="M34 30 Q44 18 58 16"
         stroke="#fff"
-        strokeOpacity="0.35"
+        strokeOpacity="0.4"
         strokeWidth="3"
         fill="none"
         strokeLinecap="round"
@@ -427,22 +456,44 @@ function HeeraSvg({ pupil }: { pupil: Ref<SVGGElement> }) {
         className="h-fl back near"
         d="M40 58 q-17 10 -19 22 q15 -2 25 -16z"
         fill="url(#heera-skin)"
+        {...line}
       />
       <path
         className="h-fl front near"
         d="M80 58 q27 6 37 24 q-21 2 -41 -14z"
         fill="url(#heera-skin)"
+        {...line}
       />
-      {/* magnifying glass: Heera keeps an eye on the password box */}
+      {/* Detective Heera: one giant magnified eye scanning the password box, a suspicious
+          eyebrow, and the lens zooms in at every key press (Ocean.tsx) */}
       <g className="h-glass">
-        <path d="M130 47 l9 13" stroke="#8a5a2b" strokeWidth="4" strokeLinecap="round" />
-        <circle
-          cx="121"
-          cy="36"
-          r="11"
-          fill="rgb(186 230 253 / 0.35)"
-          stroke="#475569"
+        <g ref={zoom} className="h-zoom">
+          <path d="M128 42 l9 13" stroke={ink} strokeWidth="6.5" strokeLinecap="round" />
+          <path d="M128 42 l9 13" stroke="#b45309" strokeWidth="3.6" strokeLinecap="round" />
+          <circle cx="121" cy="34" r="11" fill="#e0f2fe" />
+          <ellipse cx="121" cy="34" rx="8.6" ry="9.4" fill="#fff" stroke={ink} strokeWidth="1.4" />
+          <g className="h-bigpupil">
+            <circle cx="122" cy="35" r="5.4" fill={ink} />
+            <circle cx="124.2" cy="32.6" r="1.8" fill="#fff" />
+          </g>
+          <circle cx="121" cy="34" r="11" fill="none" stroke={ink} strokeWidth="4.6" />
+          <circle cx="121" cy="34" r="11" fill="none" stroke="#fbbf24" strokeWidth="2.2" />
+          <path
+            d="M113.5 29 q2.5 -4.5 7 -5.5"
+            stroke="#fff"
+            strokeWidth="2"
+            fill="none"
+            strokeLinecap="round"
+            opacity="0.85"
+          />
+        </g>
+        <path
+          className="h-brow"
+          d="M112 19 q9 -6 18 -1"
+          stroke={ink}
           strokeWidth="3"
+          fill="none"
+          strokeLinecap="round"
         />
       </g>
       <g className="h-zz" fill="#e0f2fe" fontWeight="700" fontFamily="system-ui, sans-serif">

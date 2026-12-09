@@ -33,11 +33,15 @@ export function Button({
       type="button"
       {...p}
       className={cx(
-        'pressable ripple inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 md:min-h-9',
+        'pressable ripple inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl px-3.5 py-1.5 font-display text-[15px] font-medium disabled:cursor-not-allowed disabled:opacity-50 md:min-h-9 md:text-sm',
+        // chunky cartoon buttons: a solid edge underneath that the press pushes into
+        variant !== 'ghost' && 'enabled:active:translate-y-[3px] enabled:active:shadow-none',
         variant === 'primary' &&
-          'bg-brand text-white shadow-[0_10px_30px_-12px_var(--brand)] hover:-translate-y-0.5 hover:bg-brand-hover',
-        variant === 'secondary' && 'border border-line bg-surface hover:bg-raised',
-        variant === 'danger' && 'bg-danger text-white hover:opacity-90',
+          'bg-brand font-semibold text-white shadow-[0_4px_0_var(--brand-edge)] hover:bg-brand-hover',
+        variant === 'secondary' &&
+          'border-2 border-line bg-surface shadow-[0_3px_0_var(--edge)] hover:bg-raised',
+        variant === 'danger' &&
+          'bg-danger font-semibold text-white shadow-[0_4px_0_color-mix(in_oklab,var(--danger)_60%,#000)] hover:opacity-90',
         variant === 'ghost' && 'hover:bg-raised active:bg-raised',
         className,
       )}
@@ -74,7 +78,7 @@ export function Field({
 }
 
 export const inputCls =
-  'min-h-12 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base outline-none focus:border-brand focus:ring-4 focus:ring-brand/20 md:min-h-9 md:text-sm';
+  'min-h-12 w-full rounded-2xl border-2 border-line bg-surface px-3 py-2 text-base outline-none focus:border-brand focus:ring-4 focus:ring-brand/20 md:min-h-9 md:text-sm';
 
 export function Input(p: ComponentProps<'input'>) {
   return <input {...p} className={cx(inputCls, p.className)} />;

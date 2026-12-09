@@ -58,6 +58,8 @@ export interface Prefs {
   talk: boolean;
   /** Heera may swim over panels (faded), not only open water. */
   roam: boolean;
+  /** Jalraj's 3D house, or the simple list over the 2D ocean. */
+  view: '3d' | 'simple';
 }
 const DEFAULT_PREFS: Prefs = {
   theme: 'dark',
@@ -65,6 +67,7 @@ const DEFAULT_PREFS: Prefs = {
   motion: true,
   talk: true,
   roam: true,
+  view: '3d',
 };
 
 interface Ctx {

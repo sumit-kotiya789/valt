@@ -1,4 +1,9 @@
 @import 'tailwindcss';
+/* Fredoka: a rounded, friendly face for headings, buttons and names (bundled, no network) */
+@import '@fontsource-variable/fredoka/wght.css';
+/* Jalraj's world: carved signs (Cinzel) and labels (Nunito), bundled so nothing loads off-device */
+@import '@fontsource/cinzel/700.css';
+@import '@fontsource-variable/nunito/index.css';
 @source '../src';
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -21,6 +26,7 @@
 
 /* Motion tokens. Every animation and transition uses these; reduced motion zeroes them. */
 @theme {
+  --font-display: 'Fredoka Variable', ui-rounded, 'Segoe UI', system-ui, sans-serif;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   /* critically damped spring with a small overshoot */
   --ease-spring: linear(
@@ -152,7 +158,10 @@
   --canvas: #effafb;
   --surface: #ffffff;
   --raised: #dff3f5;
-  --line: rgb(8 51 68 / 0.12);
+  --line: rgb(8 51 68 / 0.14);
+  /* cartoon "sticker" look: a solid edge under cards and buttons, pressed away on tap */
+  --edge: rgb(8 51 68 / 0.16);
+  --brand-edge: color-mix(in oklab, var(--brand) 62%, #000);
   --fg: #062530;
   --muted: #47666f;
   --sea: linear-gradient(180deg, #a5f0f8 0%, #5fd9ec 28%, #1fb3d1 62%, #0b84a3 100%);
@@ -175,7 +184,8 @@
   --canvas: #031520;
   --surface: #06202f;
   --raised: #0b2c3e;
-  --line: rgb(125 211 252 / 0.1);
+  --line: rgb(125 211 252 / 0.14);
+  --edge: rgb(0 0 0 / 0.45);
   --fg: #e3f5fa;
   --muted: #8fb0bf;
   --sea: linear-gradient(180deg, #0b4561 0%, #062b40 30%, #03182a 66%, #010a12 100%);
@@ -237,6 +247,105 @@ body,
 
 body {
   @apply bg-canvas text-fg antialiased;
+}
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+}
+
+/* A card that looks like a sticker: thick soft outline, rounded, a solid edge below. */
+@utility sticker {
+  border: 2px solid var(--line);
+  border-radius: 1.5rem;
+  box-shadow: 0 4px 0 var(--edge);
+}
+
+/* ---------------------------------------------------------------- Jalraj's 3D world (world/World.tsx)
+   Behind everything, like the sea. The canvas only gets clicks where the page lets them through (.in-hall). */
+.world {
+  position: fixed;
+  inset: 0;
+  z-index: -10;
+  background: #072f3a;
+}
+.world canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.world-bubble {
+  position: fixed;
+  left: 0;
+  top: 0;
+  max-width: min(18rem, 80vw);
+  pointer-events: none;
+}
+.world-bubble span {
+  display: block;
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 1rem;
+  background: rgb(6 18 26 / 0.86);
+  color: #f4ecd9;
+  font-weight: 700;
+  line-height: 1.35;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+}
+.in-hall #root {
+  pointer-events: none;
+}
+.in-hall #root .hall-ui,
+.in-hall #root [role='dialog'] {
+  pointer-events: auto;
+}
+.hall-ui {
+  position: fixed;
+  inset-inline: 0;
+  top: env(safe-area-inset-top);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.5rem 0.75rem;
+}
+.hall-ui button {
+  color: #f6ebcd;
+  background: rgb(6 18 26 / 0.55);
+}
+.hall-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #f6ebcd;
+  text-overflow: ellipsis;
+  text-shadow: 0 2px 8px rgb(0 0 0 / 0.6);
+  white-space: nowrap;
+}
+.hall-home {
+  position: fixed;
+  left: 1rem;
+  bottom: calc(env(safe-area-inset-bottom) + 5.5rem);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.75rem;
+  padding: 0 1rem 0 0.75rem;
+  border-radius: 999px;
+  background: rgb(6 18 26 / 0.82);
+  color: #f6ebcd;
+  font-weight: 700;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+}
+@media (min-width: 768px) {
+  .hall-home {
+    bottom: 1.5rem;
+  }
 }
 
 /* ---------------------------------------------------------------- the sea (Ocean.tsx)
@@ -372,10 +481,9 @@ body {
   left: 0;
   top: 0;
   z-index: 30;
-  width: 140px;
-  height: 90px;
+  width: 100px;
+  height: 64px;
   pointer-events: none;
-  will-change: transform;
   transition: opacity 500ms var(--ease-out);
 }
 @media (max-width: 767px) {
@@ -453,8 +561,48 @@ body {
 .heera[data-mood='watch'] .h-glass {
   opacity: 1;
 }
+.heera[data-mood='watch'] .h-eye {
+  opacity: 0;
+}
 .heera[data-mood='watch'] .h-head {
   transform: rotate(-6deg);
+}
+/* the lens zooms around its own centre (viewBox units) */
+.heera .h-zoom {
+  transform-box: view-box;
+  transform-origin: 121px 34px;
+}
+/* the giant eye scans the password box left and right, the eyebrow goes "hmm?" */
+.heera[data-mood='watch'] .h-bigpupil {
+  animation: heera-scan 1.8s ease-in-out infinite;
+}
+@keyframes heera-scan {
+  0%,
+  100% {
+    transform: translate(-3px, 1px);
+  }
+  45%,
+  55% {
+    transform: translate(2.5px, 1.5px);
+  }
+}
+.heera .h-brow {
+  transform-box: fill-box;
+  transform-origin: 30% 100%;
+}
+.heera[data-mood='watch'] .h-brow {
+  animation: heera-brow 2.6s ease-in-out infinite;
+}
+@keyframes heera-brow {
+  0%,
+  60%,
+  100% {
+    transform: none;
+  }
+  70%,
+  85% {
+    transform: translateY(-3px) rotate(-10deg);
+  }
 }
 .heera[data-mood='happy'] .h-eye,
 .heera[data-mood='sleep'] .h-eye,

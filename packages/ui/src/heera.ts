@@ -98,10 +98,18 @@ export interface HeeraState {
   text: string; // speech bubble, '' = none
   anchor: HTMLElement | null; // swim here and stay
   shatter: { x: number; y: number; id: number } | null;
+  typed: number; // how many characters of the password are typed (Jalraj's chains tighten with each)
 }
 
 type Kick = { vx: number; vy: number; spin: number };
-let state: HeeraState = { base: 'idle', flash: null, text: '', anchor: null, shatter: null };
+let state: HeeraState = {
+  base: 'idle',
+  flash: null,
+  text: '',
+  anchor: null,
+  shatter: null,
+  typed: 0,
+};
 const subs = new Set<() => void>();
 let kicks: Kick[] = [];
 const timers: Record<'flash' | 'text', ReturnType<typeof setTimeout> | undefined> = {
@@ -114,18 +122,24 @@ const set = (p: Partial<HeeraState>) => {
 };
 
 const ROASTS = [
-  '100 saal ka kachhua hoon, itna galat password pehli baar dekha.',
-  'Heera ko yaad hai, Malik ko nahi? 🤨',
+  'Galat. Ye chaabi kisi aur peti ki hai.',
+  'Naa. Dobara soch.',
+  'Phir galat? Daant dikhaun? 🦈',
+  'Ek aur galti, aur main kinare pe aa jaunga.',
   'Caps Lock dekho... ya dimaag ka lock?',
-  'Yeh toh pados wale ka password lag raha hai, bete.',
-  'Dheere chalo par sahi chalo. Kachhue ki salah. 🐢',
-  'Tijori has rahi hai. Dobara try karo.',
-  'Itna galat toh main ret pe bhi nahi chalta.',
-  'Arre, chabi ulti laga di kya?',
-  'Ungliyaan so gayi kya, Malik?',
-  'Mera khol bhi itna bhulakkad nahi hai.',
+  'Yeh toh pados wale ka password lag raha hai.',
+  'Peti has rahi hai. Dobara try karo.',
+  'Arre, chaabi ulti laga di kya?',
+  'Paani garam ho raha hai. Soch ke likho.',
 ];
 let lastRoast = -1;
+/** He starts watching the password through his magnifying glass. */
+const PEEKS = [
+  'Haan, likh. Main gin raha hoon.',
+  'Ek-ek akshar gin raha hoon.',
+  'Zanjeer aur kas rahi hai... soch le.',
+  'Dhire likh. Main padh nahi raha. Sach mein. 👀',
+];
 
 export const heera = {
   get: () => state,
@@ -135,7 +149,11 @@ export const heera = {
   },
   /** The mood a screen holds until it sets another. */
   base(m: Mood) {
-    if (state.base !== m) set({ base: m });
+    if (state.base === m) return;
+    // the first key of a fresh password (not the retry after a roast, which keeps its line)
+    if (m === 'watch' && state.base === 'idle' && !state.text)
+      heera.say(PEEKS[Math.floor(Math.random() * PEEKS.length)]!, 2600);
+    set({ base: m });
   },
   /** A reaction for `ms`, then back to the base mood. */
   flash(m: Mood, ms: number) {
@@ -150,6 +168,10 @@ export const heera = {
   },
   anchor(el: HTMLElement | null) {
     if (state.anchor !== el) set({ anchor: el });
+  },
+  /** The password field's length (never its text): the 3D guard's chains tighten as it grows. */
+  typing(n: number) {
+    if (state.typed !== n) set({ typed: n });
   },
   kick(vx: number, vy: number, spin = 0) {
     kicks.push({ vx, vy, spin });
@@ -173,7 +195,9 @@ export const heera = {
     lastRoast = i;
     heera.flash('no', 1400);
     heera.say(
-      misses >= 3 ? 'Teesri baar! Caps Lock dekho, ya "recovery key" use karo. 🔑' : ROASTS[i]!,
+      misses >= 3
+        ? 'Bas! Teesri baar. Caps Lock dekho, ya "recovery key" use karo. 🔑'
+        : ROASTS[i]!,
       4200,
     );
   },

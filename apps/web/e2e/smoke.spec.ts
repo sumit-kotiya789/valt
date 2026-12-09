@@ -18,6 +18,14 @@ function guardNetwork(page: Page) {
   return off;
 }
 
+// These tests drive the list UI: start every page in the simple (2D) view, not Jalraj's 3D house.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() =>
+    // eslint-disable-next-line no-restricted-globals -- a non-secret view pref, set before the app loads
+    localStorage.setItem('vault.prefs', JSON.stringify({ view: 'simple' })),
+  );
+});
+
 /** Export, import, sync and verify live in the sidebar's folded Tools section. */
 async function openTools(page: Page) {
   const tools = page.locator('details', { has: page.locator('summary', { hasText: 'Tools' }) });

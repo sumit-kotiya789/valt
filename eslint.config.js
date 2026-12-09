@@ -10,6 +10,7 @@ export default tseslint.config(
       '**/src-tauri/**',
       '**/test-results/**',
       '**/playwright-report/**',
+      'prototypes/**',
     ],
   },
   js.configs.recommended,

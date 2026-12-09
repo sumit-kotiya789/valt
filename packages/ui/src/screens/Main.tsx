@@ -35,6 +35,7 @@ import { heera } from '../heera.ts';
 import { t } from '../i18n.ts';
 import { streamChunks } from '../platform.ts';
 import { useApp } from '../state.tsx';
+import { hasWebGL, worldBus } from '../world/bus.ts';
 import { Button, Icon, Input, Modal, cx, fmtDate, fmtSize, haptic, useBackLayer } from '../ui.tsx';
 import {
   ExportDialog,
@@ -133,7 +134,8 @@ async function entryFiles(
 }
 
 export function Main() {
-  const { session, rev, saving, mutate, save, lock, toast, fail, confirm, platform } = useApp();
+  const { session, rev, saving, mutate, save, lock, toast, fail, confirm, platform, prefs } =
+    useApp();
   const vault = session!.vault;
   const [view, setViewState] = useState<View>({ type: 'all' });
   const [query, setQuery] = useState('');
@@ -189,6 +191,28 @@ export function Main() {
     setDrawer(false);
     scroller.current?.scrollTo({ top: 0 });
   };
+
+  // 3D: Jalraj's hall is home. A door (or a creature) opens its list over the world; "Ghar" goes back.
+  const world3d = prefs.view === '3d' && hasWebGL();
+  const [hall, setHall] = useState(true);
+  const inHall = world3d && hall;
+  useEffect(() => {
+    if (!world3d) return;
+    worldBus.set({ place: hall ? 'hall' : 'away' });
+    // the page lets clicks through to the 3D doors; only the hall's own bar and dialogs catch them
+    document.documentElement.classList.toggle('in-hall', hall);
+    return () => document.documentElement.classList.remove('in-hall');
+  }, [world3d, hall]);
+  useEffect(
+    () =>
+      worldBus.onPick((p) => {
+        setView(p);
+        setHall(false);
+      }),
+    // setView only touches state setters and a ref
+    [],
+  );
+  useBackLayer(world3d && !hall && selected === null, () => setHall(true));
 
   const addFiles = useCallback(
     async (files: { file: File; path: string[] }[]) => {
@@ -458,291 +482,318 @@ export function Main() {
 
   return (
     <div className="with-list-timeline flex h-full flex-col">
-      {/* top bar (phones: menu, a title that appears once the large one scrolls away, lock) */}
-      <header
-        className={cx(
-          'flex items-center gap-1 bg-canvas/85 px-1.5 py-1 md:gap-2 md:border-b md:border-line md:px-3 md:py-2',
-          selected && 'max-md:hidden',
-        )}
-      >
-        <Button
-          variant="ghost"
-          className="min-w-12 md:hidden"
-          aria-label={t('mobileMenu')}
-          onClick={() => setDrawer(true)}
-        >
-          <Icon name="menu" className="size-5" />
-        </Button>
-        <span className="hidden md:inline-flex">
-          <Logo size={24} />
-        </span>
-        <span className="hidden font-semibold md:inline">{idx.name}</span>
-        <span
-          aria-hidden
-          className="collapse-title min-w-0 flex-1 truncate font-semibold md:hidden"
-        >
-          {title}
-        </span>
-        <div className="relative mx-2 hidden max-w-md flex-1 md:block">
-          <Icon name="search" className="absolute top-2.5 left-2.5 text-muted" />
-          <Input
-            ref={searchRef}
-            aria-label={t('search')}
-            placeholder={t('searchHint')}
-            className="pl-8"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-        <button
-          type="button"
-          onClick={doBackup}
-          data-testid="backup-status"
-          className={cx(
-            'pressable hidden rounded-full px-2.5 py-1 text-xs font-medium md:block',
-            backupStale ? 'bg-warn/15 text-warn' : 'bg-ok/15 text-ok',
-          )}
-        >
-          {backupText}
-        </button>
-        {(vault.dirty > 0 || saving) && (
-          <Button
-            variant={session!.loc.inPlace ? 'ghost' : 'primary'}
-            onClick={() => save()}
-            data-testid="save"
-          >
-            {saving
-              ? t('saving')
-              : session!.loc.inPlace
-                ? t('unsaved', { n: vault.dirty })
-                : t('downloadVault')}
-          </Button>
-        )}
-        <Button
-          variant="ghost"
-          className="group/gear max-md:hidden"
-          aria-label={t('settings')}
-          onClick={() => setDialog('settings')}
-        >
-          <Icon
-            name="gear"
-            className="transition-[rotate] duration-(--dur-slow) group-hover/gear:rotate-90"
-          />
-        </Button>
-        <Button
-          variant="ghost"
-          className="min-w-12"
-          aria-label={t('lock')}
-          data-testid="lock"
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            lockFx(r.left + r.width / 2, r.top + r.height / 2);
+      {inHall ? (
+        <HallBar
+          onAll={() => {
+            setView({ type: 'all' });
+            setHall(false);
           }}
-        >
-          <Icon name="lock" className="size-5 md:size-4" />
-        </Button>
-      </header>
-      {backupStale && (
-        <div
-          role="alert"
-          className="hidden items-center gap-2 bg-warn/15 px-3 py-1.5 text-sm text-warn md:flex"
-        >
-          <Icon name="alert" /> {days === null ? t('backupNever') : t('backupWarning')}
-          <Button variant="ghost" className="ml-auto text-warn underline" onClick={doBackup}>
-            {t('backupNow')}
-          </Button>
-        </div>
-      )}
-      <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-60 shrink-0 overflow-auto border-r border-line bg-canvas/85 md:block">
-          {sidebar}
-        </aside>
-        <Drawer open={drawer} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)}>
-          {sidebar}
-        </Drawer>
-        {/* list */}
-        <section
-          aria-label={t('items', { n: items.length })}
-          className={cx(
-            'relative flex min-w-0 flex-1 flex-col bg-canvas/85 md:border-r md:border-line lg:max-w-md',
-            selected && 'hidden lg:flex',
-          )}
-          onDragOver={(e) => {
-            if (e.dataTransfer.types.includes('Files')) {
-              e.preventDefault();
-              setDragOver(true);
-            }
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={onDrop}
-        >
-          <div className="flex items-center gap-1 md:border-b md:border-line md:px-2 md:py-1.5">
-            {view.type !== 'trash' ? (
-              <>
-                <NewMenu
-                  onPick={(k) => (k === 'file' ? fileInput.current?.click() : setDialog(k))}
-                  onFolder={() => dirInput.current?.click()}
-                />
-                <input
-                  ref={fileInput}
-                  type="file"
-                  multiple
-                  hidden
-                  data-testid="file-input"
-                  onChange={(e) => (
-                    void addFiles([...(e.target.files ?? [])].map((file) => ({ file, path: [] }))),
-                    (e.target.value = '')
-                  )}
-                />
-                <input
-                  ref={dirInput}
-                  type="file"
-                  hidden
-                  {...({ webkitdirectory: '' } as object)}
-                  onChange={(e) => {
-                    const fs = [...(e.target.files ?? [])].map((file) => ({
-                      file,
-                      path: file.webkitRelativePath.split('/').slice(0, -1),
-                    }));
-                    e.target.value = '';
-                    void addFiles(fs);
-                  }}
-                />
-              </>
-            ) : (
-              <Button
-                variant="danger"
-                className="max-md:hidden"
-                disabled={!items.length}
-                onClick={emptyTrash}
-              >
-                {t('emptyTrashAll')}
-              </Button>
+          onSettings={() => setDialog('settings')}
+          onLock={() => void lock()}
+        />
+      ) : (
+        <>
+          {/* top bar (phones: menu, a title that appears once the large one scrolls away, lock) */}
+          <header
+            className={cx(
+              'flex items-center gap-1 bg-canvas/85 px-1.5 py-1 md:gap-2 md:border-b md:border-line md:px-3 md:py-2',
+              selected && 'max-md:hidden',
             )}
-            <span className="ml-auto hidden text-xs text-muted md:inline">
-              {t('items', { n: items.length })}
-            </span>
-            <select
-              aria-label={t('sortBy')}
-              className="hidden rounded-lg border border-line bg-surface px-1 py-1 text-xs md:block"
-              value={sort}
-              onChange={(e) => setSort(e.target.value as SortKey)}
-            >
-              {SORTS.map((k) => (
-                <option key={k} value={k}>
-                  {t(`sort_${k}`)}
-                </option>
-              ))}
-            </select>
+          >
             <Button
               variant="ghost"
-              className="max-md:hidden"
-              aria-label="direction"
-              onClick={() => setDesc(!desc)}
+              className="min-w-12 md:hidden"
+              aria-label={t('mobileMenu')}
+              onClick={() => setDrawer(true)}
             >
-              {desc ? '↓' : '↑'}
+              <Icon name="menu" className="size-5" />
             </Button>
-          </div>
-          {currentFolder && (
-            <div className="hidden md:block">
-              <Breadcrumbs
-                id={currentFolder}
-                onPick={(id) => setView(id ? { type: 'folder', id } : { type: 'all' })}
+            <span className="hidden md:inline-flex">
+              <Logo size={24} />
+            </span>
+            <span className="hidden font-display text-lg font-semibold md:inline">{idx.name}</span>
+            <span
+              aria-hidden
+              className="collapse-title min-w-0 flex-1 truncate font-semibold md:hidden"
+            >
+              {title}
+            </span>
+            <div className="relative mx-2 hidden max-w-md flex-1 md:block">
+              <Icon name="search" className="absolute top-2.5 left-2.5 text-muted" />
+              <Input
+                ref={searchRef}
+                aria-label={t('search')}
+                placeholder={t('searchHint')}
+                className="pl-8"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
               />
             </div>
-          )}
-          {busy && (
-            <div className="px-3 py-1 text-xs text-muted">
-              {t('saving')} {busy}
-            </div>
-          )}
-          <ItemList
-            key={viewKey(view)}
-            scroller={scroller}
-            items={items}
-            selected={selected}
-            onSelect={select}
-            header={phoneHeader}
-            empty={empty}
-            swipe={swipe}
-            onTrash={trashWithUndo}
-            onFavorite={toggleFavorite}
-          />
-          {dragOver && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center border-2 border-dashed border-brand bg-brand/10 text-sm font-medium">
-              {t('dropHere')}
-            </div>
-          )}
-        </section>
-        {/* detail */}
-        <section className={cx('min-w-0 flex-1 overflow-auto', !selected && 'hidden lg:block')}>
-          {selected && idx.items[selected] ? (
-            <ViewTransition key={selected} enter="detail-in" exit="detail-out" default="none">
-              <div className="min-h-full bg-canvas">
-                <ItemDetail
-                  id={selected}
-                  onBack={() => select(null)}
-                  onExport={() => setDialog('export')}
-                />
-              </div>
-            </ViewTransition>
-          ) : (
-            <Dashboard onView={setView} onSelect={select} />
-          )}
-        </section>
-      </div>
-      {/* phone tab bar with a sliding pill */}
-      <nav
-        aria-label="bottom"
-        className={cx(
-          'relative grid grid-cols-4 border-t border-line bg-surface md:hidden',
-          selected && 'hidden',
-        )}
-      >
-        <span
-          aria-hidden
-          className="pointer-events-none absolute inset-y-0 left-0 w-1/4 transition-transform duration-(--dur-slow) ease-(--ease-spring)"
-          style={{ transform: `translateX(${tab * 100}%)` }}
-        >
-          <span className="absolute inset-x-4 inset-y-2 rounded-2xl bg-brand/15" />
-        </span>
-        {(
-          [
-            ['items', 'grid', t('mobileItems')],
-            ['favorites', 'star', t('favorites')],
-            ['search', 'search', t('search')],
-            ['settings', 'gear', t('settings')],
-          ] as const
-        ).map(([k, icon, label], i) => (
-          <button
-            key={k}
-            type="button"
-            aria-current={tab === i ? 'page' : undefined}
-            className={cx(
-              'relative flex min-h-16 flex-col items-center justify-center gap-0.5 text-xs font-medium',
-              tab === i ? 'text-brand-fg' : 'text-muted',
+            <button
+              type="button"
+              onClick={doBackup}
+              data-testid="backup-status"
+              className={cx(
+                'pressable hidden rounded-full px-2.5 py-1 text-xs font-medium md:block',
+                backupStale ? 'bg-warn/15 text-warn' : 'bg-ok/15 text-ok',
+              )}
+            >
+              {backupText}
+            </button>
+            {(vault.dirty > 0 || saving) && (
+              <Button
+                variant={session!.loc.inPlace ? 'ghost' : 'primary'}
+                onClick={() => save()}
+                data-testid="save"
+              >
+                {saving
+                  ? t('saving')
+                  : session!.loc.inPlace
+                    ? t('unsaved', { n: vault.dirty })
+                    : t('downloadVault')}
+              </Button>
             )}
-            onClick={() => {
-              if (k === 'items') {
-                setQuery('');
-                setView({ type: 'all' });
-              }
-              if (k === 'favorites') setView({ type: 'favorites' });
-              if (k === 'search') {
-                scroller.current?.scrollTo({ top: 0 });
-                phoneSearch.current?.focus();
-              }
-              if (k === 'settings') setDialog('settings');
-            }}
+            <Button
+              variant="ghost"
+              className="group/gear max-md:hidden"
+              aria-label={t('settings')}
+              onClick={() => setDialog('settings')}
+            >
+              <Icon
+                name="gear"
+                className="transition-[rotate] duration-(--dur-slow) group-hover/gear:rotate-90"
+              />
+            </Button>
+            <Button
+              variant="ghost"
+              className="min-w-12"
+              aria-label={t('lock')}
+              data-testid="lock"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                lockFx(r.left + r.width / 2, r.top + r.height / 2);
+              }}
+            >
+              <Icon name="lock" className="size-5 md:size-4" />
+            </Button>
+          </header>
+          {backupStale && (
+            <div
+              role="alert"
+              className="hidden items-center gap-2 bg-warn/15 px-3 py-1.5 text-sm text-warn md:flex"
+            >
+              <Icon name="alert" /> {days === null ? t('backupNever') : t('backupWarning')}
+              <Button variant="ghost" className="ml-auto text-warn underline" onClick={doBackup}>
+                {t('backupNow')}
+              </Button>
+            </div>
+          )}
+          <div className="flex min-h-0 flex-1">
+            <aside className="hidden w-60 shrink-0 overflow-auto border-r border-line bg-canvas/85 md:block">
+              {sidebar}
+            </aside>
+            <Drawer open={drawer} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)}>
+              {sidebar}
+            </Drawer>
+            {/* list */}
+            <section
+              aria-label={t('items', { n: items.length })}
+              className={cx(
+                'relative flex min-w-0 flex-1 flex-col bg-canvas/85 md:border-r md:border-line lg:max-w-md',
+                selected && 'hidden lg:flex',
+              )}
+              onDragOver={(e) => {
+                if (e.dataTransfer.types.includes('Files')) {
+                  e.preventDefault();
+                  setDragOver(true);
+                }
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={onDrop}
+            >
+              <div className="flex items-center gap-1 md:border-b md:border-line md:px-2 md:py-1.5">
+                {view.type !== 'trash' ? (
+                  <>
+                    <NewMenu
+                      onPick={(k) => (k === 'file' ? fileInput.current?.click() : setDialog(k))}
+                      onFolder={() => dirInput.current?.click()}
+                    />
+                    <input
+                      ref={fileInput}
+                      type="file"
+                      multiple
+                      hidden
+                      data-testid="file-input"
+                      onChange={(e) => (
+                        void addFiles(
+                          [...(e.target.files ?? [])].map((file) => ({ file, path: [] })),
+                        ),
+                        (e.target.value = '')
+                      )}
+                    />
+                    <input
+                      ref={dirInput}
+                      type="file"
+                      hidden
+                      {...({ webkitdirectory: '' } as object)}
+                      onChange={(e) => {
+                        const fs = [...(e.target.files ?? [])].map((file) => ({
+                          file,
+                          path: file.webkitRelativePath.split('/').slice(0, -1),
+                        }));
+                        e.target.value = '';
+                        void addFiles(fs);
+                      }}
+                    />
+                  </>
+                ) : (
+                  <Button
+                    variant="danger"
+                    className="max-md:hidden"
+                    disabled={!items.length}
+                    onClick={emptyTrash}
+                  >
+                    {t('emptyTrashAll')}
+                  </Button>
+                )}
+                <span className="ml-auto hidden text-xs text-muted md:inline">
+                  {t('items', { n: items.length })}
+                </span>
+                <select
+                  aria-label={t('sortBy')}
+                  className="hidden rounded-lg border border-line bg-surface px-1 py-1 text-xs md:block"
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value as SortKey)}
+                >
+                  {SORTS.map((k) => (
+                    <option key={k} value={k}>
+                      {t(`sort_${k}`)}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  variant="ghost"
+                  className="max-md:hidden"
+                  aria-label="direction"
+                  onClick={() => setDesc(!desc)}
+                >
+                  {desc ? '↓' : '↑'}
+                </Button>
+              </div>
+              {currentFolder && (
+                <div className="hidden md:block">
+                  <Breadcrumbs
+                    id={currentFolder}
+                    onPick={(id) => setView(id ? { type: 'folder', id } : { type: 'all' })}
+                  />
+                </div>
+              )}
+              {busy && (
+                <div className="px-3 py-1 text-xs text-muted">
+                  {t('saving')} {busy}
+                </div>
+              )}
+              <ItemList
+                key={viewKey(view)}
+                scroller={scroller}
+                items={items}
+                selected={selected}
+                onSelect={select}
+                header={phoneHeader}
+                empty={empty}
+                swipe={swipe}
+                onTrash={trashWithUndo}
+                onFavorite={toggleFavorite}
+              />
+              {dragOver && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center border-2 border-dashed border-brand bg-brand/10 text-sm font-medium">
+                  {t('dropHere')}
+                </div>
+              )}
+            </section>
+            {/* detail */}
+            <section className={cx('min-w-0 flex-1 overflow-auto', !selected && 'hidden lg:block')}>
+              {selected && idx.items[selected] ? (
+                <ViewTransition key={selected} enter="detail-in" exit="detail-out" default="none">
+                  <div className="min-h-full bg-canvas">
+                    <ItemDetail
+                      id={selected}
+                      onBack={() => select(null)}
+                      onExport={() => setDialog('export')}
+                    />
+                  </div>
+                </ViewTransition>
+              ) : (
+                <Dashboard
+                  onView={setView}
+                  onSelect={select}
+                  onNew={() => setDialog('credential')}
+                  onBackup={doBackup}
+                  onSync={() => setDialog('sync')}
+                />
+              )}
+            </section>
+          </div>
+          {/* phone tab bar with a sliding pill */}
+          <nav
+            aria-label="bottom"
+            className={cx(
+              'relative grid grid-cols-4 border-t border-line bg-surface md:hidden',
+              selected && 'hidden',
+            )}
           >
-            <Icon
-              name={icon}
-              className={cx('size-6', tab === i && icon === 'star' && 'fill-current')}
-            />
-            {label}
-          </button>
-        ))}
-      </nav>
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 left-0 w-1/4 transition-transform duration-(--dur-slow) ease-(--ease-spring)"
+              style={{ transform: `translateX(${tab * 100}%)` }}
+            >
+              <span className="absolute inset-x-4 inset-y-2 rounded-2xl bg-brand/15" />
+            </span>
+            {(
+              [
+                ['items', 'grid', t('mobileItems')],
+                ['favorites', 'star', t('favorites')],
+                ['search', 'search', t('search')],
+                ['settings', 'gear', t('settings')],
+              ] as const
+            ).map(([k, icon, label], i) => (
+              <button
+                key={k}
+                type="button"
+                aria-current={tab === i ? 'page' : undefined}
+                className={cx(
+                  'relative flex min-h-16 flex-col items-center justify-center gap-0.5 text-xs font-medium',
+                  tab === i ? 'text-brand-fg' : 'text-muted',
+                )}
+                onClick={() => {
+                  if (k === 'items') {
+                    setQuery('');
+                    setView({ type: 'all' });
+                  }
+                  if (k === 'favorites') setView({ type: 'favorites' });
+                  if (k === 'search') {
+                    scroller.current?.scrollTo({ top: 0 });
+                    phoneSearch.current?.focus();
+                  }
+                  if (k === 'settings') setDialog('settings');
+                }}
+              >
+                <Icon
+                  name={icon}
+                  className={cx('size-6', tab === i && icon === 'star' && 'fill-current')}
+                />
+                {label}
+              </button>
+            ))}
+          </nav>
+          {world3d && (
+            <button type="button" className="hall-home pressable" onClick={() => setHall(true)}>
+              <Icon name="chevron" className="size-5 rotate-180" />
+              {t('hallHome')}
+            </button>
+          )}
+        </>
+      )}
       {sortSheet && (
         <Modal title={t('sortBy')} onClose={() => setSortSheet(false)}>
           <div role="radiogroup" aria-label={t('sortBy')} className="-mx-2 flex flex-col">
@@ -1242,10 +1293,10 @@ function Row({
             to?.querySelector<HTMLElement>('[role=option]')?.focus();
           }}
           className={cx(
-            'group ripple relative flex h-full cursor-pointer items-center gap-3 px-4 select-none active:bg-raised md:px-3',
+            'group ripple relative flex h-full cursor-pointer items-center gap-3 px-4 select-none active:bg-raised md:mx-2 md:my-[3px] md:h-[calc(100%-6px)] md:rounded-2xl md:border-2 md:px-3',
             selected
-              ? 'bg-[color-mix(in_oklab,var(--brand)_14%,var(--canvas))]'
-              : 'bg-canvas hover:bg-raised',
+              ? 'bg-[color-mix(in_oklab,var(--brand)_14%,var(--canvas))] md:border-brand/50 md:shadow-[0_3px_0_var(--edge)]'
+              : 'bg-canvas hover:bg-raised md:border-transparent md:bg-transparent md:hover:bg-raised',
           )}
         >
           <ItemTile
@@ -1255,7 +1306,7 @@ function Row({
           />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 text-base font-medium md:text-sm">
-              <span className="truncate">{bareTitle(it.title)}</span>
+              <span className="truncate font-display">{bareTitle(it.title)}</span>
               <TagChips item={it} max={2} className="max-w-[45%]" />
               {it.favorite && (
                 <Icon name="star" className="size-3.5 shrink-0 fill-current text-warn" />
@@ -1359,8 +1410,10 @@ function Sidebar({
       onClick={() => setView(v)}
       aria-current={is(v) ? 'page' : undefined}
       className={cx(
-        'ripple group/row flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-base md:min-h-8 md:gap-2 md:rounded-lg md:px-2 md:text-sm',
-        is(v) ? 'bg-brand/15 font-medium text-brand-fg' : 'hover:bg-raised active:bg-raised',
+        'ripple group/row flex min-h-12 w-full items-center gap-3 rounded-2xl px-3 text-left font-display text-base md:min-h-8 md:gap-2 md:rounded-xl md:px-2 md:text-sm',
+        is(v)
+          ? 'bg-brand/15 font-semibold text-brand-fg ring-2 ring-brand/40 ring-inset'
+          : 'hover:bg-raised active:bg-raised',
       )}
       {...rest}
     >
@@ -1428,7 +1481,7 @@ function Sidebar({
         <Row v={{ type: 'expiring' }} icon="clock" label={t('expiring')} />
       </div>
       <div>
-        <h3 className="mb-1 px-3 text-xs font-semibold tracking-wide text-muted uppercase md:px-2">
+        <h3 className="mb-1 px-3 font-display text-[13px] font-semibold text-muted md:px-2">
           {t('types')}
         </h3>
         {(['credential', 'wallet', 'custom', 'env', 'note', 'file'] as const).map((k) => (
@@ -1437,7 +1490,7 @@ function Sidebar({
       </div>
       {projects.length > 0 && (
         <div>
-          <h3 className="mb-1 px-3 text-xs font-semibold tracking-wide text-muted uppercase md:px-2">
+          <h3 className="mb-1 px-3 font-display text-[13px] font-semibold text-muted md:px-2">
             {t('projects')}
           </h3>
           {projects.map((p) => (
@@ -1447,9 +1500,7 @@ function Sidebar({
       )}
       <div>
         <div className="flex items-center justify-between pl-3 md:px-2">
-          <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">
-            {t('folders')}
-          </h3>
+          <h3 className="font-display text-[13px] font-semibold text-muted">{t('folders')}</h3>
           <Button
             variant="ghost"
             aria-label={t('newFolder')}
@@ -1467,7 +1518,7 @@ function Sidebar({
       </div>
       {tags.length > 0 && (
         <div>
-          <h3 className="mb-1 px-3 text-xs font-semibold tracking-wide text-muted uppercase md:px-2">
+          <h3 className="mb-1 px-3 font-display text-[13px] font-semibold text-muted md:px-2">
             {t('tags')}
           </h3>
           {tags.map((tg) => (
@@ -1485,7 +1536,7 @@ function Sidebar({
         <Row v={{ type: 'trash' }} icon="trash" label={t('trash')} />
       </div>
       <details className="group/tools border-t border-line pt-2">
-        <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-xl px-3 text-xs font-semibold tracking-wide text-muted uppercase select-none hover:bg-raised md:min-h-8 md:px-2 [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-2xl px-3 font-display text-[13px] font-semibold text-muted select-none hover:bg-raised md:min-h-8 md:px-2 [&::-webkit-details-marker]:hidden">
           <Icon name="tools" />
           {t('tools')}
           <Icon name="chevron" className="ml-auto transition-[rotate] group-open/tools:rotate-90" />
@@ -1560,9 +1611,15 @@ function tagCounts(items: Item[]) {
 function Dashboard({
   onView,
   onSelect,
+  onNew,
+  onBackup,
+  onSync,
 }: {
   onView: (v: View) => void;
   onSelect: (id: Id) => void;
+  onNew: () => void;
+  onBackup: () => void;
+  onSync: () => void;
 }) {
   const { session, rev } = useApp();
   const idx = session!.vault.index;
@@ -1578,35 +1635,51 @@ function Dashboard({
       tags: allTags(idx).map((tg) => [tg, count.get(tg.toLowerCase()) ?? 0] as const),
     };
   }, [idx, rev]);
-  const card = 'rise rounded-2xl border border-line bg-surface/90 p-4';
-  const head = 'mb-3 text-xs font-semibold tracking-wide text-muted uppercase';
+  const card = 'rise sticker bg-surface/90 p-4';
+  const head = 'mb-3 text-base font-semibold';
   return (
     <div data-sea className="flex min-h-full flex-col gap-4 p-6">
       <div data-sea data-heera-home className="flex min-h-56 flex-1 items-end justify-end">
-        <div className="rise text-right">
-          <h2 className="text-2xl font-bold tracking-tight">{t('dashHello')}</h2>
-          <p className="text-sm text-muted">{t('dashCount', { n: live.length })}</p>
+        <div className="rise flex flex-col items-end gap-3 text-right">
+          <div>
+            <h2 className="text-3xl font-semibold tracking-tight">{t('dashHello')}</h2>
+            <p className="text-sm text-muted">{t('dashCount', { n: live.length })}</p>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="primary" onClick={onNew}>
+              <Icon name="plus" /> {t('newItem')}
+            </Button>
+            <Button onClick={onBackup}>
+              <Icon name="shield" /> {t('backupNow')}
+            </Button>
+            <Button onClick={onSync}>
+              <Icon name="sync" /> {t('syncTitle')}
+            </Button>
+          </div>
         </div>
       </div>
       <div className="grid gap-4 xl:grid-cols-2">
         <section className={card} style={{ '--i': 1 } as CSSProperties}>
           <h3 className={head}>{t('dashTypes')}</h3>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {kinds.map(([k, n]) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => onView({ type: 'kind', id: k })}
-                className="pressable ripple flex items-center gap-2 rounded-xl p-2 text-left hover:bg-raised"
+                className={cx(
+                  'pressable ripple flex flex-col items-start gap-1.5 rounded-2xl p-3 text-left hover:-translate-y-0.5',
+                  KIND_TILE[k],
+                )}
               >
-                <span className={cx('grid size-9 place-items-center rounded-xl', KIND_TILE[k])}>
+                <span className="grid size-9 place-items-center rounded-full bg-surface/70">
                   <Icon name={KIND_ICON[k]} />
                 </span>
-                <span className="min-w-0">
-                  <span className="block text-lg leading-tight font-semibold tabular-nums">
-                    {n}
-                  </span>
-                  <span className="block truncate text-xs text-muted">{t(`chip_${k}`)}</span>
+                <span className="font-display text-3xl leading-none font-semibold tabular-nums">
+                  {n}
+                </span>
+                <span className="truncate font-display text-xs font-medium opacity-85">
+                  {t(`chip_${k}`)}
                 </span>
               </button>
             ))}
@@ -1614,16 +1687,16 @@ function Dashboard({
         </section>
         <section className={card} style={{ '--i': 2 } as CSSProperties}>
           <h3 className={head}>{t('dashRecent')}</h3>
-          <ul className="flex flex-col">
+          <ul className="flex flex-col gap-0.5">
             {recent.map((it) => (
               <li key={it.id}>
                 <button
                   type="button"
                   onClick={() => onSelect(it.id)}
-                  className="pressable ripple flex w-full items-center gap-3 rounded-xl p-1.5 text-left hover:bg-raised"
+                  className="pressable ripple flex w-full items-center gap-3 rounded-2xl p-1.5 text-left hover:bg-raised"
                 >
-                  <ItemTile item={it} className="size-8 rounded-lg" iconClass="size-4" />
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                  <ItemTile item={it} className="size-9 rounded-xl" iconClass="size-4" />
+                  <span className="min-w-0 flex-1 truncate font-display text-[15px] font-medium">
                     {bareTitle(it.title)}
                   </span>
                   <span className="text-[11px] text-muted">
@@ -1643,7 +1716,7 @@ function Dashboard({
                   key={tg}
                   type="button"
                   onClick={() => onView({ type: 'tag', id: tg })}
-                  className="pressable rounded-lg px-2.5 py-1 text-sm font-medium"
+                  className="pressable rounded-full px-3 py-1 font-display text-sm font-medium hover:-translate-y-0.5"
                   style={tagStyle(tg)}
                 >
                   {tg} <span className="opacity-70 tabular-nums">{n}</span>
@@ -1727,5 +1800,32 @@ function FolderNameDialog({ parentId, onClose }: { parentId: Id | null; onClose:
         </Button>
       </form>
     </Modal>
+  );
+}
+
+/** The only 2D chrome in Jalraj's hall: a title and the three things a door can't do. */
+function HallBar({
+  onAll,
+  onSettings,
+  onLock,
+}: {
+  onAll: () => void;
+  onSettings: () => void;
+  onLock: () => void;
+}) {
+  return (
+    <div className="hall-ui">
+      <h1 className="hall-title">{t('hallTitle')}</h1>
+      <Button variant="ghost" onClick={onAll}>
+        <Icon name="search" className="size-5" />
+        {t('hallAll')}
+      </Button>
+      <Button variant="ghost" aria-label={t('settings')} onClick={onSettings}>
+        <Icon name="gear" className="size-6" />
+      </Button>
+      <Button variant="ghost" aria-label={t('lock')} onClick={onLock}>
+        <Icon name="lock" className="size-6" />
+      </Button>
+    </div>
   );
 }

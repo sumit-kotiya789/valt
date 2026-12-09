@@ -59,12 +59,12 @@ export const KIND_ICON: Record<ItemKind, string> = {
 };
 /** Each item type has its own tint, used for its icon tile everywhere. */
 export const KIND_TILE: Record<ItemKind, string> = {
-  credential: 'bg-brand/15 text-brand-fg',
-  env: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
-  note: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-  file: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
-  wallet: 'bg-orange-500/15 text-orange-600 dark:text-orange-400',
-  custom: 'bg-fuchsia-500/15 text-fuchsia-600 dark:text-fuchsia-400',
+  credential: 'bg-cyan-400/20 text-cyan-700 dark:text-cyan-300',
+  env: 'bg-lime-400/20 text-lime-700 dark:text-lime-300',
+  note: 'bg-violet-400/20 text-violet-700 dark:text-violet-300',
+  file: 'bg-sky-400/20 text-sky-700 dark:text-sky-300',
+  wallet: 'bg-amber-400/25 text-amber-700 dark:text-amber-300',
+  custom: 'bg-pink-400/20 text-pink-700 dark:text-pink-300',
 };
 
 /** Stable hue per tag name, so "@Office" has the same colour everywhere. */
@@ -106,9 +106,12 @@ export function TagInput({
     .trim()
     .replace(/^[@#]+/, '')
     .toLowerCase();
-  const ideas = allTags(session!.vault.index)
-    .filter((tg) => !has(tg) && tg.toLowerCase().includes(q))
-    .slice(0, 8);
+  // existing tags are offered only once you start typing: a new item starts with none
+  const ideas = q
+    ? allTags(session!.vault.index)
+        .filter((tg) => !has(tg) && tg.toLowerCase().includes(q))
+        .slice(0, 8)
+    : [];
   return (
     <div className="flex flex-col gap-2">
       <div
@@ -191,7 +194,7 @@ export function TagChips({
       {tags.slice(0, max).map((tg) => (
         <span
           key={tg}
-          className="truncate rounded-md px-1.5 py-px text-[11px] leading-4 font-medium"
+          className="truncate rounded-full px-2 py-px font-display text-[11px] leading-4 font-medium"
           style={tagStyle(tg)}
         >
           {tg}
