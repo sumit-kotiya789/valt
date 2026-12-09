@@ -23,7 +23,8 @@ export interface RoomItem {
 }
 
 /** Views that already have a 3D room; the others open the list. */
-export const has3DRoom = (p: HallPick) => p.type === 'kind' && p.id === 'credential';
+export const has3DRoom = (p: HallPick) =>
+  p.type === 'kind' && (p.id === 'credential' || p.id === 'note');
 
 interface State {
   place: Place;

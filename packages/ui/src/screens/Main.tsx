@@ -514,7 +514,9 @@ export function Main() {
           selected={selected && idx.items[selected] ? selected : null}
           onHome={() => setMode('hall')}
           onList={() => setMode('list')}
-          onNew={() => setDialog('credential')}
+          onNew={() =>
+            setDialog(view.type === 'kind' && view.id !== 'file' ? view.id : 'credential')
+          }
           onClose={() => select(null)}
           onExport={() => setDialog('export')}
         />

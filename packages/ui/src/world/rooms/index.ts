@@ -2,8 +2,9 @@
 import type { HallPick } from '../bus.ts';
 import type { Ctx, PlaceView } from '../place.ts';
 import { createKeyCave } from './keys.ts';
+import { createBottleLagoon } from './notes.ts';
 
-export function createRoom(ctx: Ctx, _pick: HallPick): PlaceView {
-  // ponytail: one room so far (logins); switch on _pick as the other rooms arrive
+export function createRoom(ctx: Ctx, pick: HallPick): PlaceView {
+  if (pick.type === 'kind' && pick.id === 'note') return createBottleLagoon(ctx);
   return createKeyCave(ctx);
 }
