@@ -1,26 +1,32 @@
 /** Detail/editor for one item, plus version history and diff. */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
+  allTags,
+  bareTitle,
   collect,
   diffLines,
+  itemTags,
   parseEnv,
   parseTotp,
   serializeEnv,
   totp,
   type CredentialData,
+  type CustomData,
+  type CustomField,
   type EnvData,
   type Id,
   type Item,
   type ItemData,
   type ItemKind,
   type Version,
+  type WalletData,
 } from '@vault/core';
+import { brandOf, BrandTile } from '../brands.tsx';
 import { t } from '../i18n.ts';
 import { streamChunks } from '../platform.ts';
 import { useApp } from '../state.tsx';
 import {
   Button,
-  Checkbox,
   Field,
   Icon,
   Input,
@@ -33,7 +39,14 @@ import {
   haptic,
   inputCls,
 } from '../ui.tsx';
-import { GeneratorDialog } from './Dialogs.tsx';
+import {
+  CustomFields,
+  FieldsEditor,
+  GeneratorDialog,
+  tidyCustom,
+  tidyWallet,
+  WalletFields,
+} from './Dialogs.tsx';
 import { Markdown, Preview } from './Preview.tsx';
 
 export const KIND_ICON: Record<ItemKind, string> = {
@@ -41,14 +54,178 @@ export const KIND_ICON: Record<ItemKind, string> = {
   credential: 'key',
   note: 'note',
   env: 'env',
+  wallet: 'wallet',
+  custom: 'box',
 };
 /** Each item type has its own tint, used for its icon tile everywhere. */
 export const KIND_TILE: Record<ItemKind, string> = {
-  credential: 'bg-brand/15 text-brand-fg',
-  env: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
-  note: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-  file: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
+  credential: 'bg-cyan-400/20 text-cyan-700 dark:text-cyan-300',
+  env: 'bg-lime-400/20 text-lime-700 dark:text-lime-300',
+  note: 'bg-violet-400/20 text-violet-700 dark:text-violet-300',
+  file: 'bg-sky-400/20 text-sky-700 dark:text-sky-300',
+  wallet: 'bg-amber-400/25 text-amber-700 dark:text-amber-300',
+  custom: 'bg-pink-400/20 text-pink-700 dark:text-pink-300',
 };
+
+/** Stable hue per tag name, so "@Office" has the same colour everywhere. */
+const hue = (s: string) =>
+  [...s.toLowerCase()].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+
+/** Pill colours for a tag: a faint wash of its hue, text in that hue. */
+export const tagStyle = (tg: string): CSSProperties => {
+  const c = `hsl(${hue(tg)} 70% 55%)`;
+  return {
+    backgroundColor: `color-mix(in oklab, ${c} 16%, transparent)`,
+    color: `color-mix(in oklab, ${c} 70%, var(--fg))`,
+  };
+};
+
+/** Tags as removable pills. Type and press Enter (or a comma) to add one; the vault's other
+ *  tags show below as one-tap suggestions. A leading @ or # is dropped. */
+export function TagInput({
+  id,
+  value,
+  onChange,
+}: {
+  id?: string;
+  value: string[];
+  onChange: (tags: string[]) => void;
+}) {
+  const { session } = useApp();
+  const [text, setText] = useState('');
+  const has = (tg: string) => value.some((x) => x.toLowerCase() === tg.toLowerCase());
+  const add = (raw: string) => {
+    const tg = raw
+      .trim()
+      .replace(/^[@#]+/, '')
+      .trim();
+    setText('');
+    if (tg && !has(tg)) onChange([...value, tg]);
+  };
+  const q = text
+    .trim()
+    .replace(/^[@#]+/, '')
+    .toLowerCase();
+  // existing tags are offered only once you start typing: a new item starts with none
+  const ideas = q
+    ? allTags(session!.vault.index)
+        .filter((tg) => !has(tg) && tg.toLowerCase().includes(q))
+        .slice(0, 8)
+    : [];
+  return (
+    <div className="flex flex-col gap-2">
+      <div
+        className={cx(
+          inputCls,
+          'flex flex-wrap items-center gap-1.5 focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/20',
+        )}
+      >
+        {value.map((tg) => (
+          <span
+            key={tg}
+            className="animate-pop flex items-center rounded-md py-0.5 pl-2 text-sm font-medium md:text-xs"
+            style={tagStyle(tg)}
+          >
+            {tg}
+            <button
+              type="button"
+              aria-label={`${t('delete')} ${tg}`}
+              className="grid size-6 place-items-center opacity-70 hover:opacity-100 md:size-5"
+              onClick={() => onChange(value.filter((x) => x !== tg))}
+            >
+              <Icon name="x" className="size-3" />
+            </button>
+          </span>
+        ))}
+        <input
+          id={id}
+          value={text}
+          autoComplete="off"
+          enterKeyHint="done"
+          placeholder={value.length ? '' : t('addTag')}
+          className="min-w-28 flex-1 bg-transparent outline-none"
+          onChange={(e) =>
+            /,/.test(e.target.value)
+              ? add(e.target.value.replace(/,/g, ''))
+              : setText(e.target.value)
+          }
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && text.trim()) {
+              e.preventDefault();
+              add(text);
+            } else if (e.key === 'Backspace' && !text && value.length) onChange(value.slice(0, -1));
+          }}
+          onBlur={() => text.trim() && add(text)}
+        />
+      </div>
+      {ideas.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {ideas.map((tg) => (
+            <button
+              key={tg}
+              type="button"
+              className="pressable rounded-md px-2 py-0.5 text-sm font-medium opacity-70 hover:opacity-100 md:text-xs"
+              style={tagStyle(tg)}
+              onClick={() => add(tg)}
+            >
+              + {tg}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** An item's tags and title `@mentions` as small coloured pills. */
+export function TagChips({
+  item,
+  max = 9,
+  className,
+}: {
+  item: Item;
+  max?: number;
+  className?: string;
+}) {
+  const tags = itemTags(item);
+  if (!tags.length) return null;
+  return (
+    <span className={cx('flex min-w-0 shrink-0 items-center gap-1', className)}>
+      {tags.slice(0, max).map((tg) => (
+        <span
+          key={tg}
+          className="truncate rounded-full px-2 py-px font-display text-[11px] leading-4 font-medium"
+          style={tagStyle(tg)}
+        >
+          {tg}
+        </span>
+      ))}
+      {tags.length > max && <span className="text-[11px] text-muted">+{tags.length - max}</span>}
+    </span>
+  );
+}
+
+/** An item's tile: its brand's mark when one matches (logins, wallets), else its type icon. */
+export function ItemTile({
+  item,
+  className,
+  iconClass,
+}: {
+  item: Item;
+  className: string;
+  iconClass: string;
+}) {
+  const brand = brandOf(item.title, item.data);
+  if (brand) return <BrandTile brand={brand} className={className} iconClass={iconClass} />;
+  return (
+    <span
+      aria-hidden
+      className={cx('grid shrink-0 place-items-center', className, KIND_TILE[item.data.kind])}
+    >
+      <Icon name={KIND_ICON[item.data.kind]} className={iconClass} />
+    </span>
+  );
+}
 
 /** Copy with clipboard auto-clear; the icon turns into a check for a moment. */
 export function CopyButton({
@@ -132,7 +309,7 @@ function Card({ children }: { children: ReactNode }) {
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-16 flex-col justify-center px-4 py-2 md:min-h-12">
+    <div className="flex min-h-16 flex-col justify-center px-4 py-2 hover:bg-raised/40 md:min-h-12">
       <div className="text-xs font-medium text-muted">{label}</div>
       <div className="min-w-0 text-base md:text-sm">{children}</div>
     </div>
@@ -171,6 +348,40 @@ function Totp({ secret }: { secret: string }) {
   );
 }
 
+function FieldRows({ fields }: { fields: CustomField[] }) {
+  return fields.map((f, i) => (
+    <Row key={i} label={f.name}>
+      {f.hidden ? (
+        <Secret value={f.value} label={f.name} />
+      ) : (
+        <div className="flex items-center gap-1">
+          <span className="min-w-0 flex-1 break-all whitespace-pre-wrap">{f.value}</span>
+          {f.value && <CopyButton value={f.value} label={f.name} />}
+        </div>
+      )}
+    </Row>
+  ));
+}
+
+function CustomView({ d }: { d: CustomData }) {
+  return (
+    <div className="flex flex-col gap-4">
+      {d.fields.length > 0 && (
+        <Card>
+          <FieldRows fields={d.fields} />
+        </Card>
+      )}
+      {d.notes && (
+        <Card>
+          <Row label={t('notes')}>
+            <div className="py-1 whitespace-pre-wrap">{d.notes}</div>
+          </Row>
+        </Card>
+      )}
+    </div>
+  );
+}
+
 function CredentialView({ d }: { d: CredentialData }) {
   return (
     <div className="flex flex-col gap-4">
@@ -194,15 +405,7 @@ function CredentialView({ d }: { d: CredentialData }) {
             <Totp secret={d.totp} />
           </Row>
         )}
-        {d.fields.map((f, i) => (
-          <Row key={i} label={f.name}>
-            {f.hidden ? (
-              <Secret value={f.value} label={f.name} />
-            ) : (
-              <span className="break-all">{f.value}</span>
-            )}
-          </Row>
-        ))}
+        <FieldRows fields={d.fields} />
       </Card>
       {d.notes && (
         <Card>
@@ -278,6 +481,88 @@ function EnvView({ item, d }: { item: Item; d: EnvData }) {
   );
 }
 
+/** Recovery phrase: masked; reveal shows numbered words for 10 s, rising in one by one. */
+function SeedPhrase({ value }: { value: string }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!shown) return;
+    const tm = setTimeout(() => setShown(false), 10_000);
+    return () => clearTimeout(tm);
+  }, [shown]);
+  const words = value.trim().split(/\s+/).filter(Boolean);
+  return (
+    <div className="flex flex-col gap-2 py-1">
+      <div className="flex items-center gap-1">
+        <span className="mono min-w-0 flex-1 truncate">
+          {shown ? t('words', { n: words.length }) : '••••••••••••'}
+        </span>
+        <Button
+          variant="ghost"
+          className="min-w-12 md:min-w-9"
+          aria-label={`${shown ? t('hide') : t('reveal')} ${t('seedPhrase')}`}
+          onClick={() => setShown(!shown)}
+        >
+          <Icon name={shown ? 'eyeOff' : 'eye'} />
+        </Button>
+        <CopyButton value={value} label={t('seedPhrase')} />
+      </div>
+      {shown && (
+        <ol
+          className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-4"
+          data-testid="seed-words"
+        >
+          {words.map((w, i) => (
+            <li
+              key={i}
+              style={{ '--i': Math.min(i, 12) } as CSSProperties}
+              className="rise mono flex items-center gap-2 rounded-lg bg-raised px-2 py-1.5 text-sm"
+            >
+              <span className="w-5 text-right text-xs text-muted tabular-nums">{i + 1}</span>
+              {w}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function WalletView({ d }: { d: WalletData }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <Card>
+        {d.network && <Row label={t('network')}>{d.network}</Row>}
+        <Row label={t('address')}>
+          <div className="flex items-center gap-1">
+            <span className="mono min-w-0 flex-1 break-all" data-testid="wallet-address">
+              {d.address}
+            </span>
+            {d.address && <CopyButton value={d.address} label={t('address')} />}
+          </div>
+        </Row>
+        {d.seed && (
+          <Row label={t('seedPhrase')}>
+            <SeedPhrase value={d.seed} />
+          </Row>
+        )}
+        {d.privateKey && (
+          <Row label={t('privateKey')}>
+            <Secret value={d.privateKey} label={t('privateKey')} />
+          </Row>
+        )}
+      </Card>
+      {!d.seed && !d.privateKey && <p className="px-1 text-xs text-muted">{t('watchOnly')}</p>}
+      {d.notes && (
+        <Card>
+          <Row label={t('notes')}>
+            <div className="py-1 whitespace-pre-wrap">{d.notes}</div>
+          </Row>
+        </Card>
+      )}
+    </div>
+  );
+}
+
 /** Text form of item data, for diffs. Secrets appear only because the user asked to compare. */
 function asText(d: ItemData): string {
   switch (d.kind) {
@@ -297,6 +582,19 @@ function asText(d: ItemData): string {
       ].join('\n');
     case 'file':
       return `${d.name} (${fmtSize(d.size)})`;
+    case 'custom':
+      return [`type: ${d.type}`, ...d.fields.map((f) => `${f.name}: ${f.value}`), '', d.notes].join(
+        '\n',
+      );
+    case 'wallet':
+      return [
+        `network: ${d.network}`,
+        `address: ${d.address}`,
+        `recovery phrase: ${d.seed}`,
+        `private key: ${d.privateKey}`,
+        '',
+        d.notes,
+      ].join('\n');
   }
 }
 
@@ -370,7 +668,8 @@ function HistoryPanel({ item, onClose }: { item: Item; onClose: () => void }) {
 
 function Editor({ item, onDone }: { item: Item; onDone: () => void }) {
   const { mutate, fail } = useApp();
-  const [title, setTitle] = useState(item.title);
+  const [title, setTitle] = useState(bareTitle(item.title));
+  const [tags, setTags] = useState(() => itemTags(item));
   const [data, setData] = useState<ItemData>(() => structuredClone(item.data));
   const [envText, setEnvText] = useState(
     item.data.kind === 'env' ? serializeEnv(item.data.vars) : '',
@@ -381,8 +680,22 @@ function Editor({ item, onDone }: { item: Item; onDone: () => void }) {
   const upd = (p: Partial<ItemData>) => setData((d) => ({ ...d, ...p }) as ItemData);
   const submit = async () => {
     try {
-      const final = data.kind === 'env' ? { ...data, vars: parseEnv(envText) } : data;
-      await mutate((v) => v.updateItem(item.id, { title, data: final }));
+      const final =
+        data.kind === 'env'
+          ? { ...data, vars: parseEnv(envText) }
+          : data.kind === 'wallet'
+            ? tidyWallet(data)
+            : data.kind === 'custom'
+              ? tidyCustom(data)
+              : data;
+      // An @word typed into the name becomes a tag.
+      await mutate((v) =>
+        v.updateItem(item.id, {
+          title: bareTitle(title),
+          tags: itemTags({ title, tags }),
+          data: final,
+        }),
+      );
       onDone();
     } catch (e) {
       fail(e);
@@ -396,9 +709,14 @@ function Editor({ item, onDone }: { item: Item; onDone: () => void }) {
         void submit();
       }}
     >
-      <Field label={t('title')}>
+      <Field label={data.kind === 'wallet' ? t('walletLabel') : t('title')}>
         {(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} />}
       </Field>
+      <Field label={t('tags')}>
+        {(id) => <TagInput id={id} value={tags} onChange={setTags} />}
+      </Field>
+      {data.kind === 'wallet' && <WalletFields d={data} onChange={upd} />}
+      {data.kind === 'custom' && <CustomFields d={data} onChange={upd} />}
       {data.kind === 'credential' && (
         <>
           <Field label={t('username')}>
@@ -427,62 +745,7 @@ function Editor({ item, onDone }: { item: Item; onDone: () => void }) {
           <Field label={t('totp')} hint="Base32 or otpauth://">
             {(id) => <SecretInput id={id} value={data.totp} onChange={(v) => upd({ totp: v })} />}
           </Field>
-          <div className="flex flex-col gap-2">
-            <div className="text-sm font-medium">{t('customFields')}</div>
-            {data.fields.map((f, i) => (
-              <div key={i} className="flex flex-wrap items-center gap-2 md:flex-nowrap">
-                <Input
-                  className="min-w-32 flex-1"
-                  aria-label={t('fieldName')}
-                  value={f.name}
-                  onChange={(e) =>
-                    upd({
-                      fields: data.fields.map((x, j) =>
-                        j === i ? { ...x, name: e.target.value } : x,
-                      ),
-                    })
-                  }
-                />
-                <Input
-                  className="min-w-32 flex-1"
-                  aria-label={t('fieldValue')}
-                  type={f.hidden ? 'password' : 'text'}
-                  autoComplete="off"
-                  value={f.value}
-                  onChange={(e) =>
-                    upd({
-                      fields: data.fields.map((x, j) =>
-                        j === i ? { ...x, value: e.target.value } : x,
-                      ),
-                    })
-                  }
-                />
-                <Checkbox
-                  checked={f.hidden}
-                  onChange={(b) =>
-                    upd({ fields: data.fields.map((x, j) => (j === i ? { ...x, hidden: b } : x)) })
-                  }
-                >
-                  {t('hidden')}
-                </Checkbox>
-                <Button
-                  variant="ghost"
-                  aria-label={t('delete')}
-                  onClick={() => upd({ fields: data.fields.filter((_, j) => j !== i) })}
-                >
-                  <Icon name="x" />
-                </Button>
-              </div>
-            ))}
-            <Button
-              className="self-start"
-              onClick={() =>
-                upd({ fields: [...data.fields, { name: '', value: '', hidden: true }] })
-              }
-            >
-              {t('addField')}
-            </Button>
-          </div>
+          <FieldsEditor fields={data.fields} onChange={(fields) => upd({ fields })} />
           <Field label={t('notes')}>
             {(id) => (
               <textarea
@@ -601,30 +864,27 @@ function MetaEditor({ item }: { item: Item }) {
       .folderPath(id)
       .map((f) => f.name)
       .join(' / ');
-  const [tags, setTags] = useState(item.tags.join(', '));
+  const bare = bareTitle(item.title);
   return (
-    <div className="grid gap-3 rounded-2xl border border-line bg-surface p-4 sm:grid-cols-3">
-      <Field label={t('tagsLabel')}>
-        {(id) => (
-          <Input
-            id={id}
-            value={tags}
-            onChange={(e) => setTags(e.target.value)}
-            onBlur={() => {
-              const next = [
-                ...new Set(
-                  tags
-                    .split(',')
-                    .map((x) => x.trim())
-                    .filter(Boolean),
-                ),
-              ];
-              if (next.join() !== item.tags.join())
-                void mutate((v) => v.updateItem(item.id, { tags: next }));
-            }}
-          />
-        )}
-      </Field>
+    <div className="grid gap-3 rounded-2xl border border-line bg-surface p-4 sm:grid-cols-2">
+      <div className="sm:col-span-2">
+        <Field label={t('tags')}>
+          {(id) => (
+            <TagInput
+              id={id}
+              value={itemTags(item)}
+              onChange={(next) =>
+                void mutate((v) =>
+                  v.updateItem(item.id, {
+                    tags: next,
+                    ...(bare !== item.title && { title: bare }),
+                  }),
+                )
+              }
+            />
+          )}
+        </Field>
+      </div>
       <Field label={t('expiresAt')}>
         {(id) => (
           <Input
@@ -666,6 +926,8 @@ function MetaEditor({ item }: { item: Item }) {
     </div>
   );
 }
+
+const stagger = (i: number) => ({ '--i': i }) as CSSProperties;
 
 export function ItemDetail({
   id,
@@ -758,18 +1020,21 @@ export function ItemDetail({
         )}
       </header>
       <div className="rise flex items-center gap-4">
-        <span
-          aria-hidden
-          className={cx('grid size-14 shrink-0 place-items-center rounded-2xl', KIND_TILE[d.kind])}
-        >
-          <Icon name={KIND_ICON[d.kind]} className="size-7" />
-        </span>
+        <ItemTile
+          item={item}
+          className="size-14 rounded-2xl transition-[scale,rotate] hover:scale-105 hover:rotate-3"
+          iconClass="size-7"
+        />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-2xl font-bold tracking-tight" data-testid="item-title">
-            {item.title}
+            {bareTitle(item.title)}
           </h2>
-          <p className="text-sm text-muted">
-            {t(`kind_${d.kind}`)} · {fmtDate(item.updatedAt)}
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+            <span>
+              {d.kind === 'custom' && d.type ? d.type : t(`kind_${d.kind}`)} ·{' '}
+              {fmtDate(item.updatedAt)}
+            </span>
+            <TagChips item={item} />
           </p>
         </div>
       </div>
@@ -802,18 +1067,29 @@ export function ItemDetail({
           </Button>
         </div>
       )}
-      {edit ? (
-        <Editor item={item} onDone={() => setEdit(false)} />
-      ) : (
-        <>
-          {d.kind === 'credential' && <CredentialView d={d} />}
-          {d.kind === 'env' && <EnvView item={item} d={d} />}
-          {d.kind === 'note' && <Markdown source={d.markdown} />}
-          {d.kind === 'file' && <Preview item={item} />}
-        </>
+      <div key={String(edit)} className="rise" style={stagger(1)}>
+        {edit ? (
+          <Editor item={item} onDone={() => setEdit(false)} />
+        ) : (
+          <>
+            {d.kind === 'credential' && <CredentialView d={d} />}
+            {d.kind === 'env' && <EnvView item={item} d={d} />}
+            {d.kind === 'note' && <Markdown source={d.markdown} />}
+            {d.kind === 'file' && <Preview item={item} />}
+            {d.kind === 'wallet' && <WalletView d={d} />}
+            {d.kind === 'custom' && <CustomView d={d} />}
+          </>
+        )}
+      </div>
+      {!trashed && !edit && (
+        <div className="rise" style={stagger(2)}>
+          <MetaEditor key={item.updatedAt} item={item} />
+        </div>
       )}
-      {!trashed && !edit && <MetaEditor key={item.updatedAt} item={item} />}
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 px-1 text-xs text-muted sm:grid-cols-4">
+      <dl
+        style={stagger(3)}
+        className="rise grid grid-cols-2 gap-x-4 gap-y-1 px-1 text-xs text-muted sm:grid-cols-4"
+      >
         <dt>{t('created')}</dt>
         <dd>{fmtDate(item.createdAt)}</dd>
         <dt>{t('updated')}</dt>

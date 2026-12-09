@@ -6,6 +6,9 @@ import {
   parseEnv,
   searchItems,
   serializeEnv,
+  allTags,
+  bareTitle,
+  itemTags,
   Vault,
   VaultError,
   generateKeyfile,
@@ -77,6 +80,50 @@ describe('create / open / items', () => {
     expect(searchItems(v2.index, { query: 'hunter2' })).toHaveLength(0);
     expect(searchItems(v2.index, { tag: 'dev' })).toHaveLength(1);
     expect(searchItems(v2.index, { folderIds: v2.subtree(f.id) })).toHaveLength(1);
+  });
+
+  it('stores wallets; seed and private key are searchable only when asked', async () => {
+    const { vault } = await newVault();
+    const seed =
+      'abandon ability able about above absent absorb abstract absurd abuse access accident';
+    vault.addItem({
+      title: 'Cold ETH',
+      data: {
+        kind: 'wallet',
+        network: 'Ethereum',
+        address: '0xAbC123',
+        seed,
+        privateKey: 'deadbeefcafe',
+        notes: '',
+      },
+    });
+    vault.addItem({
+      title: 'Watch only',
+      data: {
+        kind: 'wallet',
+        network: 'Bitcoin',
+        address: 'bc1qxyz',
+        seed: '',
+        privateKey: '',
+        notes: '',
+      },
+    });
+    const v2 = await reopen(await vault.toBytes());
+    expect(searchItems(v2.index, { kinds: ['wallet'] })).toHaveLength(2);
+    expect(searchItems(v2.index, { query: 'ethereum' })).toHaveLength(1);
+    expect(searchItems(v2.index, { query: '0xabc' })).toHaveLength(1);
+    expect(searchItems(v2.index, { query: 'abandon' })).toHaveLength(0);
+    expect(searchItems(v2.index, { query: 'deadbeef' })).toHaveLength(0);
+    expect(searchItems(v2.index, { query: 'deadbeef', searchValues: true })).toHaveLength(1);
+    const w = searchItems(v2.index, { query: 'cold' })[0]!;
+    expect(w.data).toMatchObject({ kind: 'wallet', seed });
+  });
+
+  it('search tolerates an item kind from a newer app version', async () => {
+    const { vault } = await newVault();
+    const it = vault.addItem({ title: 'Future', data: { kind: 'note', markdown: '' } });
+    (it.data as { kind: string }).kind = 'hologram';
+    expect(searchItems(vault.index, { query: 'future' })).toHaveLength(1);
   });
 
   it('wrong password and missing/wrong keyfile fail cleanly', async () => {
@@ -287,5 +334,43 @@ describe('env parse/serialize', () => {
       { key: 'DOUBLE', value: 'a\nb' },
       { key: 'ML', value: 'one\ntwo' },
     ]);
+  });
+});
+
+describe('title @mentions and custom items', () => {
+  it('reads @Name in a title as a tag, never an email', () => {
+    expect(itemTags({ title: 'Hostinger @work @office', tags: ['Office', 'dev'] })).toEqual([
+      'Office',
+      'dev',
+      'work',
+    ]);
+    expect(itemTags({ title: 'admin@gmail.com', tags: [] })).toEqual([]);
+    expect(bareTitle('ConnectHub - Admin @Office')).toBe('ConnectHub - Admin');
+    expect(bareTitle('@Office')).toBe('@Office');
+  });
+
+  it('filters and lists mentions like tags; searches custom fields, secrets only on request', async () => {
+    const { vault } = await newVault();
+    vault.addItem({
+      title: 'Hostinger VPS @Office',
+      data: {
+        kind: 'custom',
+        type: 'VPS / Server',
+        fields: [
+          { name: 'Host / IP', value: '203.0.113.7', hidden: false },
+          { name: 'Password', value: 'r00tpass', hidden: true },
+        ],
+        notes: '',
+      },
+    });
+    vault.addItem({ title: 'Mail @office', data: { kind: 'note', markdown: '' } });
+    const v2 = await reopen(await vault.toBytes());
+    expect(allTags(v2.index)).toEqual(['Office']);
+    expect(searchItems(v2.index, { tag: 'OFFICE' })).toHaveLength(2);
+    expect(searchItems(v2.index, { kinds: ['custom'] })).toHaveLength(1);
+    expect(searchItems(v2.index, { query: '203.0.113' })).toHaveLength(1);
+    expect(searchItems(v2.index, { query: 'vps' })).toHaveLength(1);
+    expect(searchItems(v2.index, { query: 'r00t' })).toHaveLength(0);
+    expect(searchItems(v2.index, { query: 'r00t', searchValues: true })).toHaveLength(1);
   });
 });

@@ -27,6 +27,7 @@
     "allow-ext-create",
     "allow-ext-launch",
     "allow-ext-wipe",
+    "allow-vault-share",
     "allow-bio-available",
     "allow-bio-enabled",
     "allow-bio-store",

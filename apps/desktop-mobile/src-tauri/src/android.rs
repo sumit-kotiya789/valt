@@ -182,6 +182,11 @@ pub fn clip_copy<R: Runtime>(
     .map(|_| ())
 }
 
+/// Opens the share sheet for a vault document the user picked (Quick Share, Bluetooth...).
+pub fn share<R: Runtime>(app: &AppHandle<R>, uri: &str, title: &str) -> Res<()> {
+    run::<_, serde_json::Value>(app, "share", json!({ "uri": uri, "title": title })).map(|_| ())
+}
+
 /// Clears the clipboard now if it still holds our clip, and cancels the pending clear.
 pub fn clip_clear<R: Runtime>(app: &AppHandle<R>) -> Res<()> {
     run::<_, serde_json::Value>(app, "clipClear", json!({})).map(|_| ())

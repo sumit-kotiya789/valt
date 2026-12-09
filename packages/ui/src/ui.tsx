@@ -33,11 +33,15 @@ export function Button({
       type="button"
       {...p}
       className={cx(
-        'pressable inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 md:min-h-9',
+        'pressable ripple inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl px-3.5 py-1.5 font-display text-[15px] font-medium disabled:cursor-not-allowed disabled:opacity-50 md:min-h-9 md:text-sm',
+        // chunky cartoon buttons: a solid edge underneath that the press pushes into
+        variant !== 'ghost' && 'enabled:active:translate-y-[3px] enabled:active:shadow-none',
         variant === 'primary' &&
-          'bg-brand text-white shadow-[0_10px_30px_-12px_var(--brand)] hover:bg-brand-hover',
-        variant === 'secondary' && 'border border-line bg-surface hover:bg-raised',
-        variant === 'danger' && 'bg-danger text-white hover:opacity-90',
+          'bg-brand font-semibold text-white shadow-[0_4px_0_var(--brand-edge)] hover:bg-brand-hover',
+        variant === 'secondary' &&
+          'border-2 border-line bg-surface shadow-[0_3px_0_var(--edge)] hover:bg-raised',
+        variant === 'danger' &&
+          'bg-danger font-semibold text-white shadow-[0_4px_0_color-mix(in_oklab,var(--danger)_60%,#000)] hover:opacity-90',
         variant === 'ghost' && 'hover:bg-raised active:bg-raised',
         className,
       )}
@@ -74,7 +78,7 @@ export function Field({
 }
 
 export const inputCls =
-  'min-h-12 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base outline-none focus:border-brand focus:ring-4 focus:ring-brand/20 md:min-h-9 md:text-sm';
+  'min-h-12 w-full rounded-2xl border-2 border-line bg-surface px-3 py-2 text-base outline-none focus:border-brand focus:ring-4 focus:ring-brand/20 md:min-h-9 md:text-sm';
 
 export function Input(p: ComponentProps<'input'>) {
   return <input {...p} className={cx(inputCls, p.className)} />;
@@ -491,6 +495,8 @@ const paths: Record<string, string> = {
   key: 'M15 7a4 4 0 11-3.9 5H3v3h3v2h3v-2h2.1A4 4 0 0115 7z',
   note: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5',
   env: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5',
+  wallet: 'M4 7h15a1 1 0 011 1v11H4zM4 7V6a2 2 0 012-2h10v3M15 12h5v3h-5a1.5 1.5 0 010-3z',
+  sync: 'M4 12a8 8 0 0114-5.3L20 9M20 4v5h-5M20 12a8 8 0 01-14 5.3L4 15M4 20v-5h5',
   star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   clock: 'M12 7v5l3 3M12 21a9 9 0 110-18 9 9 0 010 18z',
@@ -517,6 +523,7 @@ const paths: Record<string, string> = {
   moon: 'M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z',
   monitor: 'M3 5h18v11H3zM8 20h8M12 16v4',
   tools: 'M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z',
+  box: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
   alert:
     'M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 001.7 3h16.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z',
 };
@@ -542,6 +549,31 @@ export function Icon({
       <path d={paths[name] ?? paths.file} />
     </svg>
   );
+}
+
+/** Press ripple on any `.ripple` element: a circle grows from the pointer (see styles.css).
+ *  One document listener; returns its remover. */
+export function installRipple(): () => void {
+  const down = (e: PointerEvent) => {
+    const el = (e.target as Element | null)?.closest<HTMLElement>('.ripple');
+    if (!el || (el as HTMLButtonElement).disabled) return;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty('--rx', `${e.clientX - r.left}px`);
+    el.style.setProperty('--ry', `${e.clientY - r.top}px`);
+    el.style.setProperty('--rs', `${Math.hypot(r.width, r.height) * 2}px`);
+    el.classList.remove('rippling');
+    void el.offsetWidth; // restart the animation on a quick second press
+    el.classList.add('rippling');
+  };
+  const end = (e: AnimationEvent) => {
+    if (e.animationName === 'ripple') (e.target as Element).classList.remove('rippling');
+  };
+  document.addEventListener('pointerdown', down);
+  document.addEventListener('animationend', end);
+  return () => {
+    document.removeEventListener('pointerdown', down);
+    document.removeEventListener('animationend', end);
+  };
 }
 
 /** Vibration patterns (ms). Android needs the VIBRATE permission; elsewhere a no-op. */

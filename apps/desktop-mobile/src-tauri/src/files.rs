@@ -637,6 +637,41 @@ pub fn ext_launch<R: Runtime>(app: AppHandle<R>, files: State<'_, Files>, id: u3
     open_with_os(&app, &p)
 }
 
+/// Hands the open vault file to the OS so the user can carry it to another device (offline
+/// sync): Android opens the share sheet (Quick Share, Bluetooth...), desktop shows the file
+/// selected in its folder. Only an exact path the user granted: never a sibling or anything
+/// else. The file is already encrypted.
+#[tauri::command(async)]
+pub fn vault_share<R: Runtime>(
+    app: AppHandle<R>,
+    files: State<'_, Files>,
+    path: String,
+    title: String,
+) -> Res<()> {
+    if !files.rw.lock().unwrap().contains(&path) {
+        return Err("path not allowed".into());
+    }
+    share_with_os(&app, &path, &title)
+}
+
+#[cfg(desktop)]
+fn share_with_os<R: Runtime>(app: &AppHandle<R>, path: &str, _title: &str) -> Res<()> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|_| "could not open".to_string())
+}
+
+#[cfg(target_os = "android")]
+fn share_with_os<R: Runtime>(app: &AppHandle<R>, path: &str, title: &str) -> Res<()> {
+    crate::android::share(app, path, title)
+}
+
+#[cfg(all(mobile, not(target_os = "android")))]
+fn share_with_os<R: Runtime>(_app: &AppHandle<R>, _path: &str, _title: &str) -> Res<()> {
+    Err("not supported".into())
+}
+
 #[cfg(desktop)]
 fn open_with_os<R: Runtime>(app: &AppHandle<R>, p: &Path) -> Res<()> {
     use tauri_plugin_opener::OpenerExt;

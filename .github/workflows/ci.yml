@@ -62,6 +62,25 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:rust
       - run: pnpm build:desktop
+      # MSVC links the WebView2 loader statically, so the bare exe runs on its own (the gnu
+      # toolchain would need WebView2Loader.dll beside it). Needs the WebView2 runtime.
+      - if: runner.os == 'Windows'
+        name: portable exe (single file)
+        shell: pwsh
+        run: |
+          $exe = 'apps/desktop-mobile/src-tauri/target/release/vault-app.exe'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          $deps = & $dumpbin /dependents $exe
+          $deps
+          if ($deps -match 'WebView2Loader') { throw 'vault-app.exe needs WebView2Loader.dll: not standalone' }
+          Copy-Item $exe Vault.exe
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vault-windows-portable
+          path: Vault.exe
+          retention-days: 14
       - if: runner.os == 'Windows'
         name: desktop E2E (real WebView2 over CDP)
         shell: bash
@@ -100,6 +119,10 @@ jobs:
           echo "NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:android:debug
+        env:
+          # no debug info in the Rust library: the APK drops from ~470 MB to a size a phone takes
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_PROFILE_DEV_STRIP: symbols
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-debug-apk

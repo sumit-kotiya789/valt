@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+/* Fredoka: a rounded, friendly face for headings, buttons and names (bundled, no network) */
+@import '@fontsource-variable/fredoka/wght.css';
 @source '../src';
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -21,6 +23,7 @@
 
 /* Motion tokens. Every animation and transition uses these; reduced motion zeroes them. */
 @theme {
+  --font-display: 'Fredoka Variable', ui-rounded, 'Segoe UI', system-ui, sans-serif;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   /* critically damped spring with a small overshoot */
   --ease-spring: linear(
@@ -148,13 +151,20 @@
   --danger: #dc2626;
   --warn: #d97706;
   --ok: #16a34a;
-  --canvas: #f5f6fa;
+  /* Lagoon: sunlit turquoise water over sand */
+  --canvas: #effafb;
   --surface: #ffffff;
-  --raised: #eceef4;
-  --line: rgb(15 23 42 / 0.1);
-  --fg: #0b1020;
-  --muted: #5b6478;
-  --glow: 0.22;
+  --raised: #dff3f5;
+  --line: rgb(8 51 68 / 0.14);
+  /* cartoon "sticker" look: a solid edge under cards and buttons, pressed away on tap */
+  --edge: rgb(8 51 68 / 0.16);
+  --brand-edge: color-mix(in oklab, var(--brand) 62%, #000);
+  --fg: #062530;
+  --muted: #47666f;
+  --sea: linear-gradient(180deg, #a5f0f8 0%, #5fd9ec 28%, #1fb3d1 62%, #0b84a3 100%);
+  --sea-ray: rgb(255 255 255 / 0.32);
+  --sea-floor: #f1d6a0;
+  --sea-weed: #0f8a6c;
   font-family:
     system-ui,
     -apple-system,
@@ -164,17 +174,21 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Dark premium: near-black (AMOLED friendly) with a faint blue/violet glow. */
+/* Deep sea: dark blue-green water, light fading with depth, teal glow. */
 .dark {
   color-scheme: dark;
-  --brand-fg: color-mix(in oklab, var(--brand) 60%, white);
-  --canvas: #050509;
-  --surface: #0e0e15;
-  --raised: #17171f;
-  --line: rgb(255 255 255 / 0.08);
-  --fg: #f2f3f8;
-  --muted: #9298ad;
-  --glow: 0.4;
+  --brand-fg: color-mix(in oklab, var(--brand) 45%, #a5f3fc);
+  --canvas: #031520;
+  --surface: #06202f;
+  --raised: #0b2c3e;
+  --line: rgb(125 211 252 / 0.14);
+  --edge: rgb(0 0 0 / 0.45);
+  --fg: #e3f5fa;
+  --muted: #8fb0bf;
+  --sea: linear-gradient(180deg, #0b4561 0%, #062b40 30%, #03182a 66%, #010a12 100%);
+  --sea-ray: rgb(165 243 252 / 0.09);
+  --sea-floor: #021019;
+  --sea-weed: #0b5446;
 }
 
 /* Animations off: OS "reduce motion" (Android "Remove animations" via .no-motion). */
@@ -231,6 +245,403 @@ body,
 body {
   @apply bg-canvas text-fg antialiased;
 }
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+}
+
+/* A card that looks like a sticker: thick soft outline, rounded, a solid edge below. */
+@utility sticker {
+  border: 2px solid var(--line);
+  border-radius: 1.5rem;
+  box-shadow: 0 4px 0 var(--edge);
+}
+
+/* ---------------------------------------------------------------- the sea (Ocean.tsx)
+   Behind everything (z -10). Only transform/opacity move. .still = animations off. */
+.sea {
+  position: fixed;
+  inset: 0;
+  z-index: -10;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--sea);
+}
+.sea-rays {
+  position: absolute;
+  inset: -10% -25% 35%;
+  background: repeating-linear-gradient(
+    100deg,
+    transparent 0 70px,
+    var(--sea-ray) 70px 110px,
+    transparent 110px 230px
+  );
+  mask-image: linear-gradient(to bottom, black, transparent);
+  transform-origin: top;
+  animation: sea-rays 16s ease-in-out infinite alternate;
+}
+@keyframes sea-rays {
+  from {
+    transform: translateX(-4%) skewX(-7deg);
+    opacity: 0.65;
+  }
+  to {
+    transform: translateX(4%) skewX(7deg);
+    opacity: 1;
+  }
+}
+.sea-bubble {
+  position: absolute;
+  bottom: -24px;
+  left: var(--x);
+  width: var(--s);
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  border: 1px solid rgb(255 255 255 / 0.45);
+  background: radial-gradient(
+    circle at 30% 30%,
+    rgb(255 255 255 / 0.55),
+    rgb(255 255 255 / 0.06) 60%
+  );
+  opacity: 0;
+  animation: sea-bubble var(--d) linear infinite;
+  animation-delay: var(--delay);
+}
+@keyframes sea-bubble {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.8;
+  }
+  50% {
+    transform: translate3d(14px, -55vh, 0);
+  }
+  92% {
+    opacity: 0.6;
+  }
+  100% {
+    transform: translate3d(-10px, -112vh, 0);
+    opacity: 0;
+  }
+}
+.sea-floor {
+  position: absolute;
+  inset: auto -10% 0;
+  height: 12vh;
+  background:
+    radial-gradient(60% 100% at 30% 100%, var(--sea-floor) 60%, transparent 61%),
+    radial-gradient(55% 90% at 80% 100%, var(--sea-floor) 60%, transparent 61%);
+}
+.sea-weed {
+  position: absolute;
+  bottom: 0;
+  width: min(22vw, 160px);
+  height: min(28vh, 200px);
+  fill: none;
+  stroke: var(--sea-weed);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+.sea-weed path {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: sea-weed 4.5s ease-in-out infinite alternate;
+  animation-delay: calc(var(--i) * -1.4s);
+}
+@keyframes sea-weed {
+  from {
+    transform: rotate(-5deg);
+  }
+  to {
+    transform: rotate(6deg);
+  }
+}
+.sea-body {
+  position: absolute;
+  inset: 0;
+}
+/* the phone was shaken: the water sloshes */
+.sea.slosh .sea-body {
+  animation: sea-slosh 900ms var(--ease-out);
+}
+@keyframes sea-slosh {
+  25% {
+    transform: translateX(-3%) rotate(-1deg);
+  }
+  60% {
+    transform: translateX(2%) rotate(0.6deg);
+  }
+}
+.still,
+.still * {
+  animation: none !important;
+}
+.sea.still .sea-bubble {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- Jalraj (classes say "heera")
+   Above the app (z 30, under dialogs and toasts) and click-through; faded to 0.22 over
+   panels so he reads as swimming behind the glass. */
+.heera {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  width: 100px;
+  height: 64px;
+  pointer-events: none;
+  transition: opacity 500ms var(--ease-out);
+}
+@media (max-width: 767px) {
+  .heera svg {
+    scale: 0.8;
+  }
+}
+.heera svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.heera .h-fl {
+  transform-box: fill-box;
+  animation: heera-paddle var(--stroke, 1s) ease-in-out infinite alternate;
+}
+.heera .front {
+  transform-origin: 0% 0%;
+}
+.heera .back {
+  transform-origin: 100% 0%;
+}
+.heera .far {
+  animation-direction: alternate-reverse;
+}
+@keyframes heera-paddle {
+  from {
+    transform: rotate(-16deg);
+  }
+  to {
+    transform: rotate(18deg);
+  }
+}
+.heera svg {
+  transition: transform var(--dur-slow) var(--ease-spring);
+}
+.heera .h-tail {
+  transform-box: fill-box;
+  transform-origin: 100% 50%;
+  animation: heera-wag var(--stroke, 1s) ease-in-out infinite alternate;
+}
+@keyframes heera-wag {
+  from {
+    transform: rotate(-12deg);
+  }
+  to {
+    transform: rotate(12deg);
+  }
+}
+.heera .h-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: heera-blink 5s infinite;
+}
+@keyframes heera-blink {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  97% {
+    transform: scaleY(0.1);
+  }
+}
+.heera .h-eye-happy,
+.heera .h-eye-shut,
+.heera .h-eye-dizzy,
+.heera .h-glass,
+.heera .h-cover,
+.heera .h-zz {
+  opacity: 0;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+.heera .h-spark {
+  animation: heera-spark 2.6s ease-in-out infinite;
+}
+@keyframes heera-spark {
+  0%,
+  70%,
+  100% {
+    opacity: 0.2;
+  }
+  80% {
+    opacity: 1;
+  }
+}
+.heera[data-mood='watch'] .h-glass {
+  opacity: 1;
+}
+.heera[data-mood='watch'] .h-eye {
+  opacity: 0;
+}
+.heera[data-mood='watch'] svg {
+  transform: rotate(-6deg);
+}
+/* the lens zooms around its own centre (viewBox units) */
+.heera .h-zoom {
+  transform-box: view-box;
+  transform-origin: 121px 34px;
+}
+/* the giant eye scans the password box left and right, the eyebrow goes "hmm?" */
+.heera[data-mood='watch'] .h-bigpupil {
+  animation: heera-scan 1.8s ease-in-out infinite;
+}
+@keyframes heera-scan {
+  0%,
+  100% {
+    transform: translate(-3px, 1px);
+  }
+  45%,
+  55% {
+    transform: translate(2.5px, 1.5px);
+  }
+}
+.heera .h-brow {
+  transform-box: fill-box;
+  transform-origin: 30% 100%;
+}
+.heera[data-mood='watch'] .h-brow {
+  animation: heera-brow 2.6s ease-in-out infinite;
+}
+@keyframes heera-brow {
+  0%,
+  60%,
+  100% {
+    transform: none;
+  }
+  70%,
+  85% {
+    transform: translateY(-3px) rotate(-10deg);
+  }
+}
+.heera[data-mood='happy'] .h-eye,
+.heera[data-mood='sleep'] .h-eye,
+.heera[data-mood='hide'] .h-eye,
+.heera[data-mood='dizzy'] .h-eye {
+  opacity: 0;
+}
+.heera[data-mood='happy'] .h-eye-happy,
+.heera[data-mood='sleep'] .h-eye-shut,
+.heera[data-mood='hide'] .h-eye-shut,
+.heera[data-mood='dizzy'] .h-eye-dizzy,
+.heera[data-mood='sleep'] .h-zz {
+  opacity: 1;
+}
+/* hide: a fin over his eyes */
+.heera[data-mood='hide'] .h-cover {
+  opacity: 1;
+}
+.heera[data-mood='hide'] .h-pec {
+  opacity: 0;
+}
+.heera[data-mood='sleep'] .h-tail,
+.heera[data-mood='sleep'] .h-fl {
+  animation-play-state: paused;
+}
+.heera[data-mood='no'] svg {
+  animation: heera-no 520ms ease-in-out 2;
+}
+@keyframes heera-no {
+  25% {
+    transform: rotate(-10deg);
+  }
+  75% {
+    transform: rotate(10deg);
+  }
+}
+.heera[data-mood='dizzy'] .h-eye-dizzy {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spin 700ms linear infinite;
+}
+.heera[data-mood='sleep'] .h-zz {
+  animation: heera-zz 2.4s ease-in-out infinite;
+}
+@keyframes heera-zz {
+  from {
+    transform: translateY(4px);
+  }
+  to {
+    transform: translateY(-4px);
+  }
+}
+/* speech bubble: follows his head (Ocean.tsx sets the transform), above the FAB */
+.heera-say {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 35;
+  pointer-events: none;
+  will-change: transform;
+}
+.heera-say-box {
+  position: absolute;
+  bottom: 6px;
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(18rem, 80vw);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
+  padding: 0.4rem 0.8rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.35;
+  box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.5);
+}
+.heera-say-box::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 6px);
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  rotate: 45deg;
+  background: var(--surface);
+  border: solid var(--line);
+  border-width: 0 1px 1px 0;
+}
+
+/* ---------------------------------------------------------------- lock: glass shatters */
+.shard {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    135deg,
+    rgb(255 255 255 / 0.22),
+    rgb(255 255 255 / 0.05) 45%,
+    rgb(255 255 255 / 0.16)
+  );
+  transition:
+    transform 950ms cubic-bezier(0.55, 0, 1, 0.45),
+    opacity 450ms ease;
+}
+.cracks {
+  position: absolute;
+  inset: 0;
+  stroke: rgb(255 255 255 / 0.85);
+  stroke-width: 1.5;
+  animation: cracks 180ms var(--ease-out) backwards;
+  transition: opacity 250ms ease;
+}
+@keyframes cracks {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
 
 /* Tap feedback: a quick press-in on transform only. */
 @utility pressable {
@@ -243,27 +654,47 @@ body {
   }
 }
 
+/* Press ripple: a soft circle grows from the pointer and fades (transform/opacity only).
+   installRipple() in ui.tsx sets --rx/--ry/--rs and toggles .rippling on pointerdown. */
+@utility ripple {
+  isolation: isolate;
+  overflow: hidden;
+  &:not(.absolute) {
+    position: relative;
+  }
+  &::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    left: var(--rx, 50%);
+    top: var(--ry, 50%);
+    width: var(--rs, 0px);
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    border-radius: 9999px;
+    background: currentColor;
+    opacity: 0;
+    pointer-events: none;
+  }
+  &.rippling::after {
+    animation: ripple var(--dur-slow) var(--ease-out);
+  }
+}
+@keyframes ripple {
+  from {
+    opacity: 0.16;
+    transform: scale(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
 /* Staggered entrance: set --i on each child. */
 @utility rise {
   animation: var(--animate-rise);
   animation-delay: calc(var(--i, 0) * var(--stagger));
-}
-
-/* Static brand glow behind a screen (never animated: cheap on slow phones). */
-@utility aurora {
-  position: relative;
-  isolation: isolate;
-  &::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    opacity: var(--glow);
-    background:
-      radial-gradient(70% 45% at 10% -5%, var(--brand), transparent 70%),
-      radial-gradient(60% 40% at 100% 5%, #8b5cf6, transparent 70%);
-  }
 }
 
 /* Loading placeholder: a light sweep across (transform only). */

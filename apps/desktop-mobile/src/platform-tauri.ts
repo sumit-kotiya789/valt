@@ -144,6 +144,7 @@ function location(p: Picked): VaultLocation {
   const loc = fsLocation(tauriFs, p.path, p.name, staging);
   // A SAF document has no visible siblings: safety copies go through "Save as" instead.
   if (isAndroid) delete loc.writeBeside;
+  loc.share = () => call('vault_share', { path: p.path, title: t('shareVault') });
   return loc;
 }
 

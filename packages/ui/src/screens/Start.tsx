@@ -18,6 +18,7 @@ import {
   type WriteResult,
 } from '@vault/core';
 import { branding } from '../../../../branding.config.ts';
+import { heera } from '../heera.ts';
 import { t } from '../i18n.ts';
 import { workerKdf } from '../kdf.ts';
 import { stamp, type VaultLocation } from '../platform.ts';
@@ -114,7 +115,7 @@ export function StartScreen() {
 
   return (
     <Screen key="home">
-      <main className="aurora mx-auto flex min-h-full w-full max-w-md flex-col px-6 py-10">
+      <main data-sea className="mx-auto flex min-h-full w-full max-w-md flex-col px-6 py-10">
         <div className="my-auto flex flex-col gap-8">
           <header className="rise flex flex-col items-center gap-5 text-center">
             <BrandMark />
@@ -389,7 +390,10 @@ function CreateVault({ onCancel }: { onCancel: () => void }) {
 
   const steps = [t('stepPassword'), t('stepRecovery'), t('stepBackup')];
   return (
-    <main className="aurora mx-auto flex min-h-full w-full max-w-lg flex-col justify-center gap-5 px-6 py-8">
+    <main
+      data-sea
+      className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center gap-5 px-6 py-8"
+    >
       <ol className="flex gap-2 text-xs" aria-label="progress">
         {steps.map((s, i) => (
           <li
@@ -520,48 +524,6 @@ export function useThrottle(key: string) {
   };
 }
 
-/** Padlock mark. `open` swings the shackle up and tints the badge green. */
-function LockMark({ open }: { open: boolean }) {
-  return (
-    <div
-      className={cx(
-        'relative grid size-20 place-items-center rounded-3xl bg-brand text-white shadow-[0_20px_50px_-15px_var(--brand)] transition-[scale] duration-(--dur-slow) ease-spring',
-        open && 'scale-110',
-      )}
-    >
-      <span
-        aria-hidden
-        className={cx(
-          'absolute inset-0 rounded-3xl bg-ok transition-opacity duration-(--dur-base)',
-          open ? 'opacity-100' : 'opacity-0',
-        )}
-      />
-      <svg
-        aria-hidden
-        viewBox="0 0 24 24"
-        className="relative size-10"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path
-          d="M8 11V7a4 4 0 018 0v4"
-          style={{
-            transformBox: 'view-box',
-            transformOrigin: '8px 11px',
-            transform: open ? 'translateY(-2px) rotate(-35deg)' : 'none',
-            transition: 'transform var(--dur-slow) var(--ease-spring)',
-          }}
-        />
-        <rect x="5" y="11" width="14" height="10" rx="2.5" />
-        <path d="M12 15v2" />
-      </svg>
-    </div>
-  );
-}
-
 export function Unlock({ loc, onCancel }: { loc?: VaultLocation; onCancel?: () => void }) {
   const app = useApp();
   const { platform, session, open, unlocked, toast, mutate } = app;
@@ -576,8 +538,18 @@ export function Unlock({ loc, onCancel }: { loc?: VaultLocation; onCancel?: () =
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [shake, setShake] = useState(false);
-  const [opened, setOpened] = useState(false);
   const [bio, setBio] = useState(false);
+  const misses = useRef(0);
+  const spot = useRef<HTMLDivElement>(null);
+  // Heera parks above the form, watches the password through his glass, laps while it is checked
+  useEffect(() => {
+    heera.anchor(spot.current);
+    return () => {
+      heera.anchor(null);
+      heera.base('idle');
+    };
+  }, []);
+  useEffect(() => heera.base(busy ? 'think' : pw ? 'watch' : 'idle'), [busy, pw]);
   useBackLayer(mode === 'recovery', () => setMode('password'));
   // Fresh open (e.g. after Android killed the app): no session yet, so read the id from the header.
   const [peeked, setPeeked] = useState<string>();
@@ -614,8 +586,7 @@ export function Unlock({ loc, onCancel }: { loc?: VaultLocation; onCancel?: () =
       setMode('newpw');
       return;
     }
-    // let the padlock open before the vault slides in
-    setOpened(true);
+    heera.celebrate('Arre Malik, aaiye! 🙏');
     haptic('success');
     await settle('slow');
     if (loc) open({ vault: s.vault, loc, openedFrom: s.openedFrom });
@@ -643,7 +614,10 @@ export function Unlock({ loc, onCancel }: { loc?: VaultLocation; onCancel?: () =
     } catch (e) {
       const code = (e as { code?: string }).code;
       if (code === 'KEYFILE_REQUIRED') setNeedKf(true);
-      else th.failed();
+      else {
+        th.failed();
+        heera.roast(++misses.current);
+      }
       setErr(errorText(e));
       setShake(true);
       haptic('warning');
@@ -691,7 +665,7 @@ export function Unlock({ loc, onCancel }: { loc?: VaultLocation; onCancel?: () =
     </>
   );
   return (
-    <main className="aurora mx-auto flex min-h-full w-full max-w-sm flex-col px-6 py-6">
+    <main data-sea className="mx-auto flex min-h-full w-full max-w-sm flex-col px-6 py-6">
       {onCancel && (
         <Button
           variant="ghost"
@@ -704,7 +678,7 @@ export function Unlock({ loc, onCancel }: { loc?: VaultLocation; onCancel?: () =
       )}
       <div className="my-auto flex flex-col gap-8 py-6">
         <header className="rise flex flex-col items-center gap-5 text-center">
-          <LockMark open={opened} />
+          <div ref={spot} aria-hidden className="h-24 w-36" />
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">{name}</h1>
             {mode === 'password' && <p className="mt-1 text-sm text-muted">{t('unlockHint')}</p>}

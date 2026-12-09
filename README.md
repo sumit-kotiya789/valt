@@ -65,6 +65,10 @@ pnpm vault             # CLI help
 - **Desktop:** `<cargo target dir>/release/bundle/` holds `nsis/*.exe` on Windows,
   `dmg` on macOS, and `deb` / `appimage` on Linux. Each OS builds its own installer; there is
   no cross-compiling.
+- **Windows portable:** `<cargo target dir>/release/vault-app.exe` runs without installing.
+  Built with MSVC it is a single file; built with the gnu toolchain it needs the
+  `WebView2Loader.dll` next to it. CI publishes the MSVC one as the `vault-windows-portable`
+  artifact (`Vault.exe`). Needs the WebView2 runtime (built into Windows 11, on most Windows 10).
 - **Android:** `apps/desktop-mobile/src-tauri/gen/android/app/build/outputs/apk/`.
 
 ### Desktop E2E (Windows)
