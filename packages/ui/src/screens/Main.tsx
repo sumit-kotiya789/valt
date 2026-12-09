@@ -317,7 +317,7 @@ export function Main() {
         ? t('lastBackupToday')
         : t('lastBackup', { n: days });
 
-  /** Lock with a show: the glass breaks from (x, y) and Heera ducks into his shell. */
+  /** Lock with a show: the glass breaks from (x, y) and Jalraj covers his eyes. */
   const lockFx = (x: number, y: number) => {
     heera.shatter(x, y);
     heera.flash('hide', 2600);

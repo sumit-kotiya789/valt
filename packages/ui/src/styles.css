@@ -383,7 +383,7 @@ h3 {
   display: none;
 }
 
-/* ---------------------------------------------------------------- Heera
+/* ---------------------------------------------------------------- Jalraj (classes say "heera")
    Above the app (z 30, under dialogs and toasts) and click-through; faded to 0.22 over
    panels so he reads as swimming behind the glass. */
 .heera {
@@ -427,10 +427,21 @@ h3 {
     transform: rotate(18deg);
   }
 }
-.heera .h-head {
-  transform-box: fill-box;
-  transform-origin: 0% 70%;
+.heera svg {
   transition: transform var(--dur-slow) var(--ease-spring);
+}
+.heera .h-tail {
+  transform-box: fill-box;
+  transform-origin: 100% 50%;
+  animation: heera-wag var(--stroke, 1s) ease-in-out infinite alternate;
+}
+@keyframes heera-wag {
+  from {
+    transform: rotate(-12deg);
+  }
+  to {
+    transform: rotate(12deg);
+  }
 }
 .heera .h-eye {
   transform-box: fill-box;
@@ -451,6 +462,7 @@ h3 {
 .heera .h-eye-shut,
 .heera .h-eye-dizzy,
 .heera .h-glass,
+.heera .h-cover,
 .heera .h-zz {
   opacity: 0;
   transition: opacity var(--dur-base) var(--ease-out);
@@ -474,7 +486,7 @@ h3 {
 .heera[data-mood='watch'] .h-eye {
   opacity: 0;
 }
-.heera[data-mood='watch'] .h-head {
+.heera[data-mood='watch'] svg {
   transform: rotate(-6deg);
 }
 /* the lens zooms around its own centre (viewBox units) */
@@ -527,25 +539,26 @@ h3 {
 .heera[data-mood='sleep'] .h-zz {
   opacity: 1;
 }
-.heera[data-mood='hide'] .h-head {
-  transform: translate(-20px, 3px) scale(0.5);
+/* hide: a fin over his eyes */
+.heera[data-mood='hide'] .h-cover {
+  opacity: 1;
 }
-.heera[data-mood='hide'] .h-fl {
-  animation: none;
-  transform: scale(0.35);
+.heera[data-mood='hide'] .h-pec {
+  opacity: 0;
 }
+.heera[data-mood='sleep'] .h-tail,
 .heera[data-mood='sleep'] .h-fl {
   animation-play-state: paused;
 }
-.heera[data-mood='no'] .h-head {
+.heera[data-mood='no'] svg {
   animation: heera-no 520ms ease-in-out 2;
 }
 @keyframes heera-no {
   25% {
-    transform: rotate(-14deg);
+    transform: rotate(-10deg);
   }
   75% {
-    transform: rotate(14deg);
+    transform: rotate(10deg);
   }
 }
 .heera[data-mood='dizzy'] .h-eye-dizzy {

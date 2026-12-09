@@ -1,5 +1,5 @@
 /**
- * Heera, the vault's sea turtle: a small physics body that swims around the screen, and the
+ * Jalraj, the vault's shark (code still calls him heera): a small physics body that swims around the screen, and the
  * bus the app uses to make him react. Ocean.tsx runs the frame loop and writes transforms (no
  * animation library). Nothing here ever sees vault data.
  */
@@ -67,7 +67,7 @@ export function step(b: Body, dt: number, w: World, rand: () => number): Body {
         0.8 * dt,
       );
     if (near) dir = turnToward(dir, Math.atan2(w.h / 2 - b.y, w.w / 2 - b.x), 2.5 * dt);
-    // turtles cruise mostly sideways: vertical intent is halved
+    // sharks cruise mostly sideways: vertical intent is halved
     ax += (Math.cos(dir) * w.speed - b.vx) * GRIP;
     ay += (Math.sin(dir) * w.speed * 0.5 - b.vy) * GRIP;
   }

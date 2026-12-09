@@ -342,129 +342,148 @@ function Sea({ ref, still }: { ref: Ref<HTMLDivElement>; still: boolean }) {
   );
 }
 
-/** Heera, side view facing right, cartoon style with ink outlines. Moods are CSS on
- *  [data-mood] (styles.css). The centre plate of his shell is a heera (diamond) with a keyhole:
- *  he is the vault. */
+/** Jalraj the shark, side view facing right, cartoon style with ink outlines. Moods are CSS
+ *  on [data-mood] (styles.css; the class names are still "heera"). The gold tag on his collar
+ *  has a keyhole: he is the vault. */
 function HeeraSvg({ pupil, zoom }: { pupil: Ref<SVGGElement>; zoom: Ref<SVGGElement> }) {
   const ink = '#0b2530';
   const line = { stroke: ink, strokeWidth: 2.2, strokeLinejoin: 'round' } as const;
+  const body =
+    'M136 44 C134 26 116 18 92 18 C66 18 44 30 26 39 L26 51 C44 60 70 64 94 63 C118 62 132 56 136 44z';
   return (
     <svg viewBox="0 0 140 90">
       <defs>
-        <linearGradient id="heera-shell" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#2dd4bf" />
-          <stop offset="1" stopColor="#0f766e" />
-        </linearGradient>
-        <linearGradient id="heera-skin" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#bbf7d0" />
-          <stop offset="1" stopColor="#4ade80" />
+        <linearGradient id="jal-skin" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#3d6b93" />
+          <stop offset="1" stopColor="#7aa7cc" />
         </linearGradient>
       </defs>
-      {/* far flippers, in shadow behind the body */}
+      {/* behind the body: tail, fins, far pectoral */}
       <path
-        className="h-fl front far"
-        d="M82 57 q24 4 32 18 q-18 2 -34 -11z"
-        fill="#34a26f"
+        className="h-tail"
+        d="M30 41 Q16 26 4 14 Q8 34 14 46 Q6 58 6 72 Q20 60 30 51z"
+        fill="url(#jal-skin)"
         {...line}
       />
+      <path d="M94 20 Q84 7 66 2 Q72 12 70 22z" fill="#3d6b93" {...line} />
+      <path d="M47 30 Q42 21 34 19 Q38 26 37 34z" fill="#3d6b93" {...line} />
       <path
         className="h-fl back far"
-        d="M38 58 q-15 6 -19 16 q13 0 23 -10z"
-        fill="#34a26f"
+        d="M104 58 Q102 70 94 76 Q94 66 96 58z"
+        fill="#2c5577"
         {...line}
       />
-      <path d="M22 55 l-11 3 l11 4z" fill="url(#heera-skin)" {...line} />
-      <g className="h-head">
-        {/* outline of neck + head as one shape: fat ink strokes under, fills on top */}
-        <ellipse cx="102" cy="48" rx="11" ry="8" fill={ink} stroke={ink} strokeWidth="4.4" />
-        <circle cx="116" cy="38" r="15" fill={ink} stroke={ink} strokeWidth="4.4" />
-        <ellipse cx="102" cy="48" rx="11" ry="8" fill="url(#heera-skin)" />
-        <circle cx="116" cy="38" r="15" fill="url(#heera-skin)" />
-        <ellipse cx="110" cy="46" rx="4" ry="2.4" fill="#f9a8d4" opacity="0.8" />
-        <g className="h-eye">
-          <ellipse cx="120" cy="35" rx="5.5" ry="6.2" fill="#fff" stroke={ink} strokeWidth="1.4" />
-          <g ref={pupil}>
-            <circle cx="121" cy="36" r="3.2" fill={ink} />
-            <circle cx="122.3" cy="34.6" r="1.1" fill="#fff" />
-          </g>
-        </g>
-        <path
-          className="h-eye-happy"
-          d="M115 37 q5 -6 10 0"
-          stroke={ink}
-          strokeWidth="2.4"
-          fill="none"
-          strokeLinecap="round"
-        />
-        <path
-          className="h-eye-shut"
-          d="M115 36 q5 4 10 0"
-          stroke={ink}
-          strokeWidth="2.4"
-          fill="none"
-          strokeLinecap="round"
-        />
-        <path
-          className="h-eye-dizzy"
-          d="M116 31 l8 8 M124 31 l-8 8"
-          stroke={ink}
-          strokeWidth="2.2"
-          strokeLinecap="round"
-        />
-        <path
-          d="M121 46 q3.5 3.5 7 0"
-          stroke={ink}
-          strokeWidth="1.8"
-          fill="none"
-          strokeLinecap="round"
-        />
-      </g>
-      <path d="M24 56 Q60 70 98 56 Q60 63 24 56z" fill="#fde68a" {...line} />
+      <path d={body} fill="url(#jal-skin)" />
       <path
-        d="M20 56 C22 26 44 12 62 12 C82 12 100 26 100 56 Q60 64 20 56z"
-        fill="url(#heera-shell)"
-        {...line}
+        d="M135 47 C130 57 116 62 94 63 C70 64 46 58 28 50 C54 55 78 55 100 52 C116 50 128 48 135 47z"
+        fill="#eef6fb"
       />
+      <path d={body} fill="none" {...line} />
       <path
-        d="M32 50 L40 34 L52 26 M88 50 L82 34 L72 26 M40 34 L50 46 M82 34 L72 46"
-        stroke="#0b5e57"
-        strokeWidth="1.6"
-        fill="none"
-        strokeLinecap="round"
-        opacity="0.55"
-      />
-      <path d="M61 22 L72 33 L61 49 L50 33z" fill="#a5f3fc" stroke="#0e7490" strokeWidth="1.8" />
-      <circle cx="61" cy="31" r="3.4" fill="#0e7490" />
-      <path d="M59.4 33 h3.2 l1 7 h-5.2z" fill="#0e7490" />
-      <path
-        className="h-spark"
-        d="M54 27 l3 -3"
-        stroke="#fff"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-      />
-      <path
-        d="M34 30 Q44 18 58 16"
+        d="M118 26 Q104 20 88 21"
         stroke="#fff"
         strokeOpacity="0.4"
         strokeWidth="3"
         fill="none"
         strokeLinecap="round"
       />
-      {/* near flippers */}
+      <path
+        d="M112 37 q-3 8 0 15 M107 37 q-3 8 0 16 M102 37 q-3 8 0 16"
+        stroke={ink}
+        strokeWidth="1.5"
+        fill="none"
+        strokeLinecap="round"
+        opacity="0.5"
+      />
+      {/* collar and the keyhole tag */}
+      <path
+        d="M96 19 Q90 40 96 62"
+        stroke={ink}
+        strokeWidth="6"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <path
+        d="M96 19 Q90 40 96 62"
+        stroke="#c63f32"
+        strokeWidth="3.4"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <circle cx="96" cy="68" r="5.6" fill="#fbbf24" stroke={ink} strokeWidth="1.6" />
+      <circle cx="96" cy="66.6" r="1.5" fill="#92400e" />
+      <path d="M95.2 67.4 h1.6 l.5 3 h-2.6z" fill="#92400e" />
+      <path
+        className="h-spark"
+        d="M92 64 l2 -2"
+        stroke="#fff"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      <ellipse cx="114" cy="46" rx="4" ry="2.3" fill="#f9a8d4" opacity="0.7" />
+      <path
+        d="M119 51.6 l1.6 2.6 l1.6 -2.3z M125 51.2 l1.6 2.4 l1.6 -2.5z"
+        fill="#fff"
+        stroke={ink}
+        strokeWidth="0.8"
+      />
+      <path
+        d="M115 50 Q124 55 133 48"
+        stroke={ink}
+        strokeWidth="1.8"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <g className="h-eye">
+        <ellipse cx="120" cy="35" rx="5.5" ry="6.2" fill="#fff" stroke={ink} strokeWidth="1.4" />
+        <g ref={pupil}>
+          <circle cx="121" cy="36" r="3.2" fill={ink} />
+          <circle cx="122.3" cy="34.6" r="1.1" fill="#fff" />
+        </g>
+      </g>
+      <path
+        className="h-eye-happy"
+        d="M115 37 q5 -6 10 0"
+        stroke={ink}
+        strokeWidth="2.4"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <path
+        className="h-eye-shut"
+        d="M115 36 q5 4 10 0"
+        stroke={ink}
+        strokeWidth="2.4"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <path
+        className="h-eye-dizzy"
+        d="M116 31 l8 8 M124 31 l-8 8"
+        stroke={ink}
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+      {/* near fins; on "hide" the pectoral goes up over his eyes (h-cover) */}
       <path
         className="h-fl back near"
-        d="M40 58 q-17 10 -19 22 q15 -2 25 -16z"
-        fill="url(#heera-skin)"
+        d="M66 60 Q60 70 52 72 Q56 64 56 59z"
+        fill="url(#jal-skin)"
         {...line}
       />
       <path
-        className="h-fl front near"
-        d="M80 58 q27 6 37 24 q-21 2 -41 -14z"
-        fill="url(#heera-skin)"
+        className="h-fl back near h-pec"
+        d="M88 60 Q80 75 66 82 Q71 69 75 61z"
+        fill="url(#jal-skin)"
         {...line}
       />
-      {/* Detective Heera: one giant magnified eye scanning the password box, a suspicious
+      <path
+        className="h-cover"
+        d="M96 56 Q102 36 126 26 Q132 32 124 40 Q112 46 104 58z"
+        fill="url(#jal-skin)"
+        {...line}
+      />
+      {/* Detective Jalraj: one giant magnified eye scanning the password box, a suspicious
           eyebrow, and the lens zooms in at every key press (Ocean.tsx) */}
       <g className="h-glass">
         <g ref={zoom} className="h-zoom">
